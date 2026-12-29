@@ -1,0 +1,9 @@
+{
+  "name": "poker-relais",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-29",
+  "vars": {
+    // Seules adresses autorisées à appeler le relais depuis un navigateur (séparées par des virgules).
+    "ALLOWED_ORIGINS": "https://ngmks.github.io"
+  }
+}
