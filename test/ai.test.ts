@@ -26,9 +26,10 @@ describe('instances de Claude', () => {
     while (!hand.finished) hand.act((await agents[hand.toAct!].decide(hand, info, new AbortController().signal)).action);
     expect(bodies.length).toBeGreaterThan(8);
     for (const b of bodies) {
-      const text = JSON.stringify(b.messages);
+      const text = b.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content).join('\n');
       for (const s of hand.seats) {
-        const seen = s.cards.some((c) => text.includes(cardCode(c)));
+        // Mot entier : « Ac » est aussi le début de « Actions ».
+        const seen = s.cards.some((c) => new RegExp(`\\b${cardCode(c)}\\b`).test(text));
         expect(seen).toBe(info.names[s.id] === b.player.name);
       }
     }
