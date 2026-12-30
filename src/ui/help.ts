@@ -20,4 +20,6 @@ export const helpDialog = () => dialog('Quelle main bat laquelle ?', [
   h('ol', { class: 'order' }, ...ORDER.map(([name, what, cards]) => h('li', {},
     h('span', { class: 'who' }, h('strong', {}, name), h('span', { class: 'what' }, what)),
     h('span', { class: 'five' }, ...parseCards(cards).map(miniEl))))),
+  h('p', {}, h('strong', {}, 'L’as'), ' est la carte la plus haute. Il ne compte comme la plus basse que dans la quinte A, 2, 3, 4, 5.'),
+  h('p', {}, h('strong', {}, 'À tapis'), ', tu ne peux gagner chez chaque joueur que l’équivalent de ta mise. Le surplus forme un pot annexe, disputé par les autres.'),
 ], [{ label: 'Compris', value: 'ok', primary: true }]);

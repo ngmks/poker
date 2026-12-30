@@ -234,7 +234,7 @@ input::placeholder { color: #b0938a; }
 .flying { position: absolute; z-index: 6; margin: calc(var(--u) * -11) 0 0 calc(var(--u) * -11); --chip: calc(var(--u) * 22); pointer-events: none; }
 
 /* Commandes : hauteur fixe, pour que la table ne bouge jamais ; 16 px au moins entre deux cibles */
-.controls { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: 10px; width: 100%; max-width: 560px; height: 206px; margin: 0 auto; padding: 4px 16px 16px; }
+.controls { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: 10px; width: 100%; max-width: 560px; height: 220px; margin: 0 auto; padding: 4px 16px 16px; }
 .actions { display: flex; }
 .actions .btn { flex: 1; min-height: 56px; font-size: 19px; }
 .pad { display: grid; grid-template: 'call drum raise' 1fr 'fold drum raise' 1fr / 1fr 104px 1fr; gap: 16px; height: 168px; }
@@ -277,6 +277,8 @@ input::placeholder { color: #b0938a; }
 .mini { display: grid; justify-items: center; align-content: center; width: 25px; height: 34px; border-radius: 4px; background: #fffaf0; color: #1d1a22; font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: -0.04em; }
 .mini.red { color: var(--red); }
 .mini .suit { width: 11px; margin-top: 1px; }
+.split { text-align: center; text-wrap: balance; font-weight: 600; font-size: 16px; line-height: 1.22; animation: rise 0.4s ease-out; }
+.part { margin-left: 7px; padding: 0 7px; border-radius: 99px; background: var(--brass); color: var(--ink); font-size: 14px; }
 .why { text-align: center; color: var(--soft); }
 .order { display: grid; gap: 9px; margin-top: 14px; list-style: none; }
 .order .mini { box-shadow: 0 0 0 1px #cbb999; }
@@ -322,6 +324,7 @@ input::placeholder { color: #b0938a; }
 /* Petits téléphones */
 @media (max-aspect-ratio: 1/1) and (max-height: 620px) {
   .controls { height: 192px; padding-bottom: 8px; }
+  .controls:has(.split) { height: auto; }
 }
 
 dialog { width: min(92vw, 440px); max-height: 80dvh; overflow: auto; padding: 22px; border: 0; border-radius: 20px; background: linear-gradient(#fffaf0, #f0e4cd); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / 0.6); }
@@ -329,6 +332,7 @@ dialog[open] { animation: rise 0.25s ease-out; }
 dialog::backdrop { background: rgb(15 5 8 / 0.7); }
 dialog h2 { margin-bottom: 12px; outline: none; }
 dialog p + p { margin-top: 8px; }
+dialog ol + p { margin-top: 16px; }
 dialog .btn:not(.primary) { background: #dccbb0; color: var(--ink); }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .dialog-actions .btn { flex: 1; }
