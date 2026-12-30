@@ -3,7 +3,7 @@ import {
 } from '../../relay/src/roster';
 import { cardCode, rankOf, suitOf, type Card } from '../engine/cards';
 import { categoryOf, equity, evaluate } from '../engine/evaluate';
-import type { Action, Hand } from '../engine/hand';
+import { betTo, type Action, type Hand } from '../engine/hand';
 import { improvesBoard, type HabitBook } from './habits';
 import { requestDecision, requestVerdict, type Connection } from './relay';
 
@@ -53,8 +53,7 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
   if (picked === 2 && legal.raise) {
     // De 40 % à 110 % du pot, selon l'assurance du modèle.
     const size = 0.4 + 0.5 * odds.raise + 0.2 * rand();
-    const to = Math.round(hand.currentBet + size * (hand.pot + legal.callAmount));
-    return { type: 'raise', to: Math.min(legal.raise.max, Math.max(legal.raise.min, to)) };
+    return { type: 'raise', to: betTo(hand.currentBet + size * (hand.pot + legal.callAmount), legal.raise) };
   }
   return { type: legal.canCheck ? 'check' : 'call' };
 }
@@ -135,8 +134,7 @@ export function settle(hand: Hand, verdict: Verdict): Action {
     return keep ? passive : { type: 'fold' };
   }
   if (verdict.move === 'passive' || !legal.raise) return passive;
-  const to = verdict.to ?? Math.round(hand.currentBet + 0.6 * (hand.pot + legal.callAmount));
-  return { type: 'raise', to: Math.min(legal.raise.max, Math.max(legal.raise.min, to)) };
+  return { type: 'raise', to: betTo(verdict.to ?? hand.currentBet + 0.6 * (hand.pot + legal.callAmount), legal.raise) };
 }
 
 /** Renvoie null si le modèle qui raisonne n'est pas disponible à temps : le modèle rapide prend le relais. */

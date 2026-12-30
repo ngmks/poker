@@ -1,6 +1,6 @@
 import type { LevelId, StyleId } from '../../relay/src/roster';
 import { equity } from '../engine/evaluate';
-import type { Action, Hand } from '../engine/hand';
+import { betTo, type Action, type Hand } from '../engine/hand';
 
 /** Joueur de remplacement sans IA : mode démo, ou secours quand le modèle ne répond pas. */
 const TEMPER: Record<StyleId, { loose: number; push: number; bluff: number }> = {
@@ -25,9 +25,9 @@ export function autopilot(hand: Hand, spec: { level: LevelId; style: StyleId }, 
   const strong = eq > fair * 1.35 && rand() < t.push;
   const bluff = legal.canCheck && rand() < t.bluff;
   if (legal.raise && (strong || bluff)) {
-    const target = hand.currentBet + Math.round(hand.pot * (0.5 + rand() * 0.4));
+    const target = betTo(hand.currentBet + hand.pot * (0.5 + rand() * 0.4), legal.raise);
     const big = target - seat.bet > seat.stack * 0.4;
-    if (!big || eq > 0.68) return { type: 'raise', to: Math.min(legal.raise.max, Math.max(legal.raise.min, target)) };
+    if (!big || eq > 0.68) return { type: 'raise', to: target };
   }
   if (legal.canCheck) return { type: 'check' };
   const pressure = legal.callAmount > seat.stack * 0.4 ? 0.08 : 0;

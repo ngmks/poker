@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS, STYLES } from '../relay/src/roster';
-import type { Action, HandEvent } from '../src/engine/hand';
+import { Hand, type Action, type HandEvent } from '../src/engine/hand';
 import { GuestTable } from '../src/net/guest';
 import { normalizeCode, PROTOCOL, randomCode, uniqueName, type ToGuest, type ToHost } from '../src/net/protocol';
-import { GRACE, Room } from '../src/net/room';
+import { checkAction, GRACE, Room } from '../src/net/room';
 import { HUMAN, loadGame, newGame, Session, type Table, type TableView } from '../src/session';
 
 const store = new Map<string, string>();
@@ -123,6 +123,13 @@ describe('table entre amis', () => {
     }
   });
 
+  it("ramène la mise d'un invité à un multiple de 5, sauf son tapis", () => {
+    const hand = new Hand(['a', 'b'].map((id) => ({ id, stack: 503 })), 0, 10, 20);
+    const to = (n: number) => checkAction({ type: 'raise', to: n }, hand);
+    expect(to(63)).toEqual({ type: 'raise', to: 65 });
+    expect(to(503)).toEqual({ type: 'raise', to: 503 });
+    expect(to(39)).toBeNull();
+  });
   it('rend sa place et la main en cours à un invité coupé, et passe le tour de celui qui ne revient pas', async () => {
     const room = new Room('ABCDE', 'Nora');
     const sam = device(room, 'Sam').join();

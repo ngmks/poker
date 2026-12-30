@@ -1,17 +1,19 @@
+import { betTo } from '../engine/hand';
 import { formatChips, h } from './dom';
 
 export interface Size { to: number; label: string }
 
-/** Montants proposés par la roulette : pas fins au début, plus larges ensuite, avec demi-pot, pot et tapis exacts. */
+/** Montants proposés par la roulette : pas fins au début, plus larges ensuite, avec demi-pot et pot au jeton de 5 le plus proche, et tapis exact. */
 export function raiseSizes(min: number, max: number, unit: number, half: number, pot: number): Size[] {
+  const first = betTo(min, { min, max });
   const marks = new Map<number, string>([[max, 'Tapis']]);
   for (const [v, label] of [[pot, 'Pot'], [half, '½ pot']] as const) {
-    const to = Math.round(v);
-    if (to >= min && to < max && !marks.has(to)) marks.set(to, label);
+    const to = betTo(v, { min, max });
+    if (v >= min && to < max && !marks.has(to)) marks.set(to, label);
   }
-  if (min < max && !marks.has(min)) marks.set(min, 'Min');
+  if (!marks.has(first)) marks.set(first, 'Min');
   const all = new Set(marks.keys());
-  for (let v = min; v < max;) {
+  for (let v = first; v < max;) {
     const step = unit * ([1, 2, 5, 10, 20, 50].find((k) => k * unit >= v * 0.08) ?? 100);
     v = (Math.floor(v / step) + 1) * step;
     // Trop proche d'un montant repère, un pas ordinaire n'apporte rien.
