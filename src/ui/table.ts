@@ -1,51 +1,97 @@
 import { RelayFailure } from '../ai/relay';
-import { cardName, rankLabel, suitOf, suitSymbol, type Card } from '../engine/cards';
-import { handName } from '../engine/evaluate';
+import type { Card } from '../engine/cards';
+import { bestFive, handName } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
 import { HUMAN, type Session, type TableView } from '../session';
 import { setPlaying } from '../update';
+import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
+import { calm, count, flyIn, flyOut, wait } from './motion';
+import { cardEl, chipsEl, reveal } from './pieces';
 
-interface SeatView {
+/** Places autour de la table, dans le sens du jeu, selon le nombre d'adversaires (voir style.css). */
+const PLACES: Record<number, string[]> = {
+  1: ['top'],
+  2: ['left-up', 'right-up'],
+  3: ['left-up', 'top', 'right-up'],
+  4: ['left-low', 'left-up', 'right-up', 'right-low'],
+  5: ['left-low', 'left-up', 'top', 'right-up', 'right-low'],
+};
+
+const MASCULINE = ['brelan', 'full', 'carré'];
+
+interface Seat {
   stack: number;
   /** Jetons posés devant le joueur, pas encore réunis au pot. */
   bet: number;
   folded: boolean;
   last: string;
-  shown: Card[] | null;
-  winner: boolean;
+  cards: HTMLElement[];
 }
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function cardEl(c: Card | null, small = false): HTMLElement {
-  const size = small ? ' small' : '';
-  if (c === null) return h('span', { class: `card back${size}`, role: 'img', 'aria-label': 'carte cachée' });
-  const red = suitOf(c) === 1 || suitOf(c) === 2;
-  return h('span', { class: `card${red ? ' red' : ''}${size}`, role: 'img', 'aria-label': cardName(c) },
-    h('span', { class: 'rank' }, rankLabel(c)), h('span', { class: 'suit' }, suitSymbol(c)));
+interface Spot {
+  place: string;
+  seat: HTMLElement;
+  hole: HTMLElement;
+  stack: HTMLElement;
+  front: HTMLElement;
+  chips: HTMLElement;
+  amount: HTMLElement;
+  last: HTMLElement;
 }
-
-/** Ce qui est posé devant un joueur : sa mise du tour et sa dernière action. */
-const frontOf = (s: SeatView | undefined, thinking = false) => h('p', { class: 'front' },
-  !!s?.bet && h('span', { class: 'bet' }, formatChips(s.bet)),
-  h('span', { class: 'last' }, thinking ? 'réfléchit…' : s?.last ?? ''));
 
 export function tableScreen(root: HTMLElement, session: Session, quit: () => void): void {
   const { game } = session;
   const names = Object.fromEntries(game.players.map((p) => [p.id, p.name]));
-  const seats: Record<string, SeatView> = {};
+  const seats: Record<string, Seat> = {};
+  const spots: Record<string, Spot> = {};
   let board: Card[] = [];
+  let boardEls: HTMLElement[] = [];
   let pot = 0;
-  let thinkingId: string | null = null;
+  let wins: { id: string; amount: number; hand: string | null }[] = [];
   let closed = false;
 
-  const top = h('header', { class: 'topbar' });
-  const rivals = h('section', { class: 'rivals', 'aria-label': 'Adversaires' });
-  const center = h('section', { class: 'board', 'aria-label': 'Tableau' });
-  const me = h('section', { class: 'me', 'aria-label': 'Ta main' });
+  const rivals = game.players.filter((p) => p.spec);
+  const looks = looksFor(rivals.map((p) => p.name));
+
+  // Décor et pièces fixes : créés une fois, puis seulement déplacés ou mis à jour, pour que tout puisse s'animer.
+  const handNo = h('span', { class: 'hand-no' });
+  const blinds = h('strong', {});
+  const quota = h('span', { class: 'quota', title: 'Part du quota gratuit utilisée aujourd’hui' });
+  const light = h('div', { class: 'light', 'aria-hidden': 'true' });
+  const deck = h('span', { class: 'deck', 'aria-hidden': 'true' });
+  const slots = h('div', { class: 'cards' });
+  const potChips = h('span', { class: 'pot-chips' });
+  const potAmount = h('strong', {});
+  const potEl = h('p', { class: 'pot' }, potChips, h('span', {}, 'Pot'), potAmount);
+  const dealer = h('span', { class: 'dealer', role: 'img' }, 'D');
+  const made = h('span', { class: 'made' });
+  const felt = h('div', { class: 'felt' }, light, h('span', { class: 'print', 'aria-hidden': 'true' }, 'Texas Hold’em'));
+  const stage = h('div', { class: 'stage' }, h('div', { class: 'rail' }, felt), deck,
+    h('section', { class: 'board', 'aria-label': 'Tableau' }, slots), potEl);
+
+  for (const p of game.players) {
+    const rival = rivals.indexOf(p);
+    const place = rival < 0 ? 'me' : PLACES[rivals.length][rival];
+    const hole = h('span', { class: 'hole' });
+    const stack = h('span', { class: 'stack' });
+    const chips = h('span', { class: 'bet-chips' });
+    const amount = h('strong', {});
+    const last = h('span', { class: 'last' });
+    const front = h('p', { class: `front at-${place}` }, chips, amount, last);
+    const seat = h('article', { class: `seat at-${place}`, 'aria-label': p.name },
+      rival >= 0 && h('span', { class: 'avatar' }, portrait(looks[rival])),
+      hole,
+      h('div', { class: 'plate' }, h('strong', { class: 'name' }, p.name), stack, rival < 0 && made));
+    stage.append(front, seat);
+    spots[p.id] = { place, seat, hole, stack, front, chips, amount, last };
+  }
+  stage.append(dealer);
+
   const controls = h('section', { class: 'controls', 'aria-label': 'Tes actions' });
-  root.replaceChildren(h('main', { class: 'table' }, top, rivals, center, me, controls));
+  const status = h('p', { class: 'status-line', role: 'status' });
+  const say = (text: string) => { status.textContent = text; };
+  const idle = () => controls.replaceChildren(status);
 
   const leave = () => {
     closed = true;
@@ -59,130 +105,270 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     if (answer === 'yes') leave();
   };
 
-  const draw = () => {
-    if (closed) return;
-    const hand = session.hand!;
-    const buttonId = hand.seats[hand.button].id;
-    top.replaceChildren(
+  idle();
+  root.replaceChildren(h('main', { class: 'table' },
+    h('header', { class: 'topbar' },
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
-      h('span', {}, `Main ${game.handNo}`),
-      h('span', {}, `Blinds ${hand.smallBlind}/${hand.bigBlind}`),
-      h('span', { class: 'cost', title: 'Part du quota gratuit utilisée aujourd’hui' },
-        game.demo ? 'Démo' : session.quota ? `Quota ${Math.ceil((100 * session.quota.used) / session.quota.limit)} %` : ''));
+      h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota),
+    stage, controls));
 
-    rivals.replaceChildren(...game.players.flatMap((p, i) => {
-      if (!p.spec) return [];
-      const s = seats[p.id];
-      const cls = ['rival', `seat-${i}`, !s ? 'out' : '', s?.folded ? 'folded' : '', s?.winner ? 'winner' : '', thinkingId === p.id ? 'thinking' : ''];
-      return [h('article', { class: cls.filter(Boolean).join(' ') }, h('div', { class: 'tile' },
-        h('div', { class: 'rival-top' },
-          h('span', { class: 'avatar', 'aria-hidden': 'true' }, p.name.charAt(0).toUpperCase()),
-          s && !s.folded && h('span', { class: 'hole' }, ...(s.shown ?? [null, null]).map((c) => cardEl(c, true)))),
-        h('strong', {}, p.name, p.id === buttonId && h('span', { class: 'dealer', title: 'Bouton' }, 'D')),
-        h('span', { class: 'stack' }, s ? formatChips(s.stack) : 'Éliminé')),
-        frontOf(s, thinkingId === p.id))];
-    }));
+  /** Une fois couché, le joueur n'a plus rien à décider : la fin de la main va plus vite. */
+  const pause = (ms: number) => wait(seats[HUMAN]?.folded ? ms * 0.6 : ms);
 
-    const onTable = Object.values(seats).reduce((sum, s) => sum + s.bet, 0);
-    center.replaceChildren(
-      h('div', { class: 'cards' }, ...Array.from({ length: 5 }, (_, i) => (board[i] === undefined ? h('span', { class: 'slot' }) : cardEl(board[i])))),
-      h('p', { class: 'pot' }, 'Pot ', h('strong', {}, formatChips(pot)),
-        h('span', { class: 'total' }, onTable ? `${formatChips(pot + onTable)} avec les mises` : '')));
+  const render = (id: string) => {
+    const s = seats[id];
+    const v = spots[id];
+    v.seat.classList.toggle('out', !s);
+    v.seat.classList.toggle('folded', !!s?.folded);
+    if (s) count(v.stack, s.stack, formatChips);
+    else v.stack.textContent = 'Éliminé';
+    v.front.classList.toggle('empty', !s?.bet && !s?.last);
+    v.front.classList.toggle('has-bet', !!s?.bet);
+    if (v.chips.dataset.amount !== String(s?.bet ?? 0)) {
+      v.chips.dataset.amount = String(s?.bet ?? 0);
+      v.chips.replaceChildren(...(s?.bet ? [chipsEl(s.bet)] : []));
+    }
+    v.amount.textContent = s?.bet ? formatChips(s.bet) : '';
+    v.last.textContent = s?.last ?? '';
+  };
 
-    const mine = seats[HUMAN];
-    const hole = hand.seats.find((s) => s.id === HUMAN)?.cards ?? [];
-    me.className = `me${mine.folded ? ' folded' : ''}${mine.winner ? ' winner' : ''}`;
-    me.replaceChildren(
-      frontOf(mine),
-      h('div', { class: 'cards' }, ...hole.map((c) => cardEl(c))),
-      h('div', { class: 'me-info' },
-        h('strong', {}, names[HUMAN], buttonId === HUMAN && h('span', { class: 'dealer', title: 'Bouton' }, 'D')),
-        h('span', { class: 'stack' }, formatChips(mine.stack)),
-        board.length > 0 && !mine.folded && h('span', { class: 'made' }, handName([...hole, ...board]))));
+  const renderPot = () => {
+    potEl.classList.toggle('empty', pot === 0);
+    if (pot) count(potAmount, pot, formatChips);
+    potChips.replaceChildren(...(pot ? [chipsEl(pot, 6)] : []));
+  };
+
+  const renderMade = () => {
+    const me = seats[HUMAN];
+    const hole = session.hand?.seats.find((s) => s.id === HUMAN)?.cards;
+    made.textContent = board.length && me && !me.folded && hole ? handName([...hole, ...board]) : '';
+  };
+
+  const lightOn = (id: string | null) => { light.className = `light${id ? ` on at-${spots[id].place}` : ''}`; };
+
+  /** Lance des jetons d'un point à un autre, par-dessus la table. */
+  const toss = (amount: number, from: Element, to: Element, ms = 420) => {
+    if (calm() || !amount) return;
+    const el = chipsEl(amount);
+    el.classList.add('flying');
+    stage.append(el);
+    const a = from.getBoundingClientRect();
+    const o = stage.getBoundingClientRect();
+    el.style.left = `${a.left + a.width / 2 - o.left}px`;
+    el.style.top = `${a.top + a.height / 2 - o.top}px`;
+    flyOut(el, to, { ms });
+    setTimeout(() => el.remove(), ms);
   };
 
   /** Fin du tour d'enchères : les mises rejoignent le pot. */
-  const collect = () => {
-    for (const s of Object.values(seats)) {
-      pot += s.bet;
-      s.bet = 0;
+  const collect = async () => {
+    const betting = Object.keys(seats).filter((id) => seats[id].bet > 0);
+    if (!betting.length) return;
+    await pause(800); // laisse voir la dernière action
+    if (closed) return;
+    potEl.classList.remove('empty');
+    for (const id of betting) {
+      toss(seats[id].bet, spots[id].chips, potChips);
+      pot += seats[id].bet;
+      seats[id].bet = 0;
+      render(id);
     }
+    await wait(calm() ? 0 : 400);
+    renderPot();
   };
 
-  const apply = (e: HandEvent) => {
-    if (e.type === 'show' || e.type === 'win') collect();
-    if (e.type === 'street') {
-      collect();
-      board = e.board;
-      for (const s of Object.values(seats)) {
-        if (!s.folded && s.stack > 0) s.last = '';
+  const deal = async () => {
+    const order = session.hand!.seats;
+    const first = (session.hand!.button + 1) % order.length;
+    const gap = calm() ? 0 : 75;
+    let k = 0;
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < order.length; i++) {
+        const { id } = order[(first + i) % order.length];
+        const el = cardEl();
+        seats[id].cards.push(el);
+        spots[id].hole.append(el);
+        flyIn(el, deck, { delay: gap * k++, spin: -160, scale: 0.6 });
       }
+    }
+    await wait(calm() ? 0 : gap * k + 330);
+    const mine = order.find((s) => s.id === HUMAN)?.cards ?? [];
+    seats[HUMAN]?.cards.forEach((el, i) => reveal(el, mine[i]));
+    await wait(calm() ? 0 : 380);
+  };
+
+  const muck = (id: string) => {
+    // Tes cartes restent visibles, assombries ; celles des autres partent.
+    if (id === HUMAN) return;
+    const gone = seats[id].cards;
+    seats[id].cards = [];
+    gone.forEach((el, i) => flyOut(el, deck, { spin: 120, scale: 0.6, fade: true, delay: i * 50 }));
+    setTimeout(() => gone.forEach((el) => el.remove()), calm() ? 0 : 480);
+  };
+
+  const highlight = (id: string, hand: string | null) => {
+    spots[id].seat.classList.add('winner');
+    if (!hand) return;
+    const best = new Set(bestFive([...session.hand!.seats.find((s) => s.id === id)!.cards, ...board]).map(String));
+    stage.classList.add('showdown');
+    for (const el of [...boardEls, ...seats[id].cards]) if (best.has(el.dataset.card!)) el.classList.add('best');
+  };
+
+  const reset = () => {
+    for (const id of Object.keys(seats)) delete seats[id];
+    for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, folded: false, last: '', cards: [] };
+    board = [];
+    boardEls = [];
+    wins = [];
+    pot = 0;
+    stage.classList.remove('showdown');
+    slots.replaceChildren(...Array.from({ length: 5 }, () => h('span', { class: 'slot' })));
+    for (const p of game.players) {
+      spots[p.id].hole.replaceChildren();
+      spots[p.id].seat.classList.remove('winner', 'shown', 'thinking');
+      render(p.id);
+    }
+    const hand = session.hand!;
+    const button = hand.seats[hand.button].id;
+    dealer.className = `dealer at-${spots[button].place}`;
+    dealer.setAttribute('aria-label', `Bouton : ${names[button]}`);
+    handNo.textContent = `Main ${game.handNo}`;
+    blinds.textContent = `${hand.smallBlind}/${hand.bigBlind}`;
+    renderQuota();
+    renderPot();
+    renderMade();
+    lightOn(null);
+    idle();
+    say('');
+  };
+
+  const renderQuota = () => {
+    quota.textContent = game.demo ? 'Sans IA' : session.quota ? `Quota ${Math.ceil((100 * session.quota.used) / session.quota.limit)} %` : '';
+  };
+
+  const apply = async (e: HandEvent): Promise<void> => {
+    if (e.type === 'street') {
+      await collect();
+      if (closed) return;
+      const fresh = e.board.slice(board.length);
+      const from = board.length;
+      board = e.board;
+      for (const id of Object.keys(seats)) {
+        if (!seats[id].folded && seats[id].stack > 0) seats[id].last = '';
+        render(id);
+      }
+      const els = fresh.map((_, i) => {
+        const el = cardEl();
+        slots.children[from + i].replaceChildren(el);
+        flyIn(el, deck, { delay: i * 110, spin: -90, scale: 0.6 });
+        return el;
+      });
+      boardEls.push(...els);
+      await wait(calm() ? 0 : 330 + fresh.length * 110);
+      for (const [i, el] of els.entries()) {
+        reveal(el, fresh[i]);
+        await wait(calm() ? 0 : 130);
+      }
+      renderMade();
+      await pause(550);
       return;
     }
+
     const s = seats[e.id];
+    const v = spots[e.id];
     switch (e.type) {
       case 'blind':
         s.stack -= e.amount;
         s.bet += e.amount;
         s.last = 'Blind';
-        break;
+        toss(e.amount, v.seat, v.front, 300);
+        await wait(calm() ? 0 : 240);
+        render(e.id);
+        if (e.kind === 'big') await deal();
+        return;
       case 'action': {
         s.stack -= e.amount;
         s.bet = e.to;
         if (e.action === 'fold') s.folded = true;
         const word = { fold: 'Couché', check: 'Parole', call: 'Suit', raise: e.opening ? 'Mise' : 'Relance' }[e.action];
         s.last = e.allIn ? 'Tapis' : word;
-        break;
+        if (e.amount) {
+          toss(e.amount, v.seat, v.front, 340);
+          await wait(calm() ? 0 : 300);
+        }
+        if (e.action === 'fold') muck(e.id);
+        render(e.id);
+        renderMade();
+        if (!calm()) {
+          v.last.animate([{ scale: 0.7, opacity: 0 }, { scale: 1.12, opacity: 1, offset: 0.6 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
+          if (e.allIn) stage.animate([{ translate: '0 0' }, { translate: '0 5px' }, { translate: '0 -3px' }, { translate: '0 0' }], { duration: 260 });
+        }
+        await pause(350);
+        return;
       }
       case 'refund':
         s.stack += e.amount;
         // Selon le moment, la part non suivie est encore devant lui ou déjà au pot.
+        toss(e.amount, s.bet >= e.amount ? v.front : potChips, v.seat);
         if (s.bet >= e.amount) s.bet -= e.amount;
         else pot -= e.amount;
-        break;
+        render(e.id);
+        renderPot();
+        return;
       case 'show':
-        s.shown = e.cards;
-        if (e.id !== HUMAN) s.last = e.hand;
-        break;
+        await collect();
+        if (closed) return;
+        lightOn(null);
+        if (e.id !== HUMAN) {
+          s.last = e.hand;
+          v.seat.classList.add('shown');
+          s.cards.forEach((el, i) => reveal(el, e.cards[i]));
+          render(e.id);
+          await wait(650);
+        }
+        return;
       case 'win':
+        await collect();
+        if (closed) return;
+        lightOn(e.id);
+        wins.push(e);
+        highlight(e.id, e.hand);
+        await pause(e.hand ? 500 : 150);
+        toss(e.amount, potChips, v.seat, 600);
+        pot = Math.max(0, pot - e.amount);
+        renderPot();
+        await wait(calm() ? 0 : 560);
         s.stack += e.amount;
-        s.winner = true;
-        s.last = `Gagne ${formatChips(e.amount)}`;
-        break;
+        s.last = `+ ${formatChips(e.amount)}`;
+        render(e.id);
+        await wait(300);
+        return;
     }
   };
 
   const view: TableView = {
     async update(event) {
       if (closed) return;
-      if (!event) {
-        for (const id of Object.keys(seats)) delete seats[id];
-        for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, folded: false, last: '', shown: null, winner: false };
-        board = [];
-        pot = 0;
-        controls.replaceChildren();
-        draw();
-        return;
-      }
-      // Laisse voir la dernière action avant de ramasser les mises.
-      const ends = event.type === 'street' || event.type === 'show' || event.type === 'win';
-      if (ends && Object.values(seats).some((s) => s.bet > 0)) await wait(900);
-      apply(event);
-      draw();
-      if (event.type === 'street') await wait(700);
-      else if (event.type === 'action') await wait(350);
+      if (event) return apply(event);
+      reset();
+      await wait(calm() ? 0 : 350); // le bouton rejoint sa place
     },
     askHuman: () => new Promise<Action>((resolve) => {
       if (closed) return;
-      const pick = (a: Action) => {
-        controls.replaceChildren();
+      lightOn(HUMAN);
+      showActions((a) => {
+        idle();
+        say('');
+        lightOn(null);
         resolve(a);
-      };
-      showActions(pick);
+      });
     }),
     thinking(id) {
-      thinkingId = id;
-      draw();
+      if (closed) return;
+      for (const [other, v] of Object.entries(spots)) v.seat.classList.toggle('thinking', other === id);
+      renderQuota();
+      if (id) lightOn(id);
+      say(id ? `${names[id]} réfléchit…` : '');
     },
     async onFailure(name, error) {
       if (closed) return 'autopilot';
@@ -196,55 +382,94 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     },
   };
 
+  /** Tout est visible d'un coup : montant réglable au-dessus, trois boutons toujours à la même place. */
   function showActions(pick: (a: Action) => void): void {
     const hand = session.hand!;
     const legal = hand.legal();
-    const seat = hand.seats[hand.toAct!];
-    const raise = legal.raise;
-    const main = h('div', { class: 'actions' },
-      legal.canCheck
-        ? h('button', { class: 'btn', onclick: () => pick({ type: 'check' }) }, 'Parole')
-        : h('button', { class: 'btn', onclick: () => pick({ type: 'fold' }) }, 'Se coucher'),
-      !legal.canCheck && h('button', { class: 'btn', onclick: () => pick({ type: 'call' }) },
-        legal.callAmount === seat.stack ? `Tapis ${formatChips(legal.callAmount)}` : `Suivre ${formatChips(legal.callAmount)}`),
-      raise && h('button', {
-        class: 'btn primary',
-        onclick: () => (raise.min === raise.max ? pick({ type: 'raise', to: raise.max }) : showRaise()),
-      }, raise.min === raise.max ? `Tapis ${formatChips(raise.max)}` : hand.currentBet ? 'Relancer' : 'Miser'));
-    controls.replaceChildren(main);
+    const { stack } = hand.seats[hand.toAct!];
+    const { raise } = legal;
 
-    const showRaise = () => {
-      if (!raise) return;
-      const step = Math.max(1, hand.smallBlind);
-      let to = raise.min;
-      const confirm = h('button', { class: 'btn primary', onclick: () => pick({ type: 'raise', to }) });
-      const range = h('input', { type: 'range', min: 0, max: Math.ceil((raise.max - raise.min) / step), step: 1, value: 0, 'aria-label': 'Montant' });
-      const set = (v: number) => {
-        to = Math.min(raise.max, Math.max(raise.min, Math.round(v)));
-        range.value = String(to === raise.max ? range.max : Math.round((to - raise.min) / step));
-        const verb = to === raise.max ? 'Tapis' : hand.currentBet ? 'Relancer à' : 'Miser';
-        confirm.textContent = `${verb} ${formatChips(to)}`;
-        range.setAttribute('aria-valuetext', formatChips(to));
-      };
-      range.addEventListener('input', () => set(raise.min + Number(range.value) * step));
-      // Une relance « au pot » compte d'abord le montant à suivre.
-      const potTo = (f: number) => hand.currentBet + f * (hand.pot + legal.callAmount);
-      const preset = (label: string, v: number) => h('button', { class: 'btn small', onclick: () => set(v) }, label);
-      set(raise.min);
-      controls.replaceChildren(
-        h('div', { class: 'presets' }, preset('Min', raise.min), preset('½ pot', potTo(0.5)), preset('Pot', potTo(1)), preset('Tapis', raise.max)),
-        range,
-        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => controls.replaceChildren(main) }, 'Annuler'), confirm));
+    const button = (cls: string, label: string, amount: number | null, onclick: () => void) =>
+      h('button', { class: `btn ${cls}`, onclick }, h('span', {}, label), amount !== null && h('strong', {}, formatChips(amount)));
+
+    const actions = h('div', { class: 'actions' },
+      !legal.canCheck && button('fold', 'Se coucher', null, () => pick({ type: 'fold' })),
+      legal.canCheck
+        ? button('call', 'Parole', null, () => pick({ type: 'check' }))
+        : button('call', legal.callAmount === stack ? 'Tapis' : 'Suivre', legal.callAmount, () => pick({ type: 'call' })));
+
+    if (!raise) {
+      controls.replaceChildren(h('p', { class: 'status-line', role: 'status' }, 'À toi de jouer'), actions);
+      return;
+    }
+
+    let to = raise.min;
+    const verb = h('span', {});
+    const amount = h('strong', {});
+    actions.append(h('button', { class: 'btn raise', onclick: () => pick({ type: 'raise', to }) }, verb, amount));
+
+    const step = Math.max(1, hand.smallBlind);
+    const range = h('input', { type: 'range', min: 0, max: Math.ceil((raise.max - raise.min) / step), step: 1, value: 0, 'aria-label': 'Montant' });
+    // Une relance « au pot » compte d'abord le montant à suivre.
+    const potTo = (f: number) => hand.currentBet + f * (hand.pot + legal.callAmount);
+    const presets = ([['Min', raise.min], ['½ pot', potTo(0.5)], ['Pot', potTo(1)], ['Tapis', raise.max]] as const)
+      .map(([label, v]) => ({ v: Math.min(raise.max, Math.max(raise.min, Math.round(v))), label }))
+      .map(({ v, label }) => ({ v, el: h('button', { class: 'preset', onclick: () => set(v) }, label) }));
+    const less = h('button', { class: 'step', 'aria-label': 'Miser moins', onclick: () => set(to - step) }, '−');
+    const more = h('button', { class: 'step', 'aria-label': 'Miser plus', onclick: () => set(to + step) }, '+');
+    const set = (v: number) => {
+      to = Math.min(raise.max, Math.max(raise.min, Math.round(v)));
+      const max = Number(range.max);
+      range.value = String(to === raise.max ? max : Math.round((to - raise.min) / step));
+      range.style.setProperty('--fill', `${max ? (100 * Number(range.value)) / max : 100}%`);
+      range.setAttribute('aria-valuetext', formatChips(to));
+      verb.textContent = to === raise.max ? 'Tapis' : hand.currentBet ? 'Relancer à' : 'Miser';
+      amount.textContent = formatChips(to);
+      less.disabled = to === raise.min;
+      more.disabled = to === raise.max;
+      const active = presets.find((p) => p.v === to);
+      for (const p of presets) p.el.setAttribute('aria-pressed', String(p === active));
     };
+    range.addEventListener('input', () => set(raise.min + Number(range.value) * step));
+    set(raise.min);
+    controls.replaceChildren(
+      h('div', { class: 'presets' }, ...presets.map((p) => p.el)),
+      h('div', { class: 'sizer' }, less, range, more),
+      actions);
   }
 
+  const summary = () => {
+    const [w] = wins;
+    if (!w) return '';
+    if (wins.length > 1) return `${new Intl.ListFormat('fr').format(wins.map((x) => names[x.id]))} se partagent le pot`;
+    const who = w.id === HUMAN ? 'Tu gagnes' : `${names[w.id]} gagne`;
+    return `${who} ${formatChips(w.amount)}${w.hand ? ` avec ${MASCULINE.includes(w.hand) ? 'un' : 'une'} ${w.hand}` : ''}`;
+  };
+
+  /** Pluie de jetons quand la partie est gagnée. */
+  const celebrate = () => {
+    if (calm()) return;
+    const rain = h('div', { class: 'rain', 'aria-hidden': 'true' });
+    const kinds = ['v1000', 'v500', 'v100', 'v25', 'v5'];
+    for (let i = 0; i < 28; i++) {
+      const chip = h('i', { class: `chip ${kinds[i % kinds.length]}` });
+      chip.style.left = `${Math.random() * 100}%`;
+      rain.append(chip);
+      chip.animate([{ translate: '0 -10vh', rotate: '0deg' }, { translate: '0 110vh', rotate: `${360 + Math.random() * 500}deg` }],
+        { duration: 1600 + Math.random() * 1400, delay: Math.random() * 1200, easing: 'cubic-bezier(.4,.1,.8,.6)', fill: 'both' });
+    }
+    document.body.append(rain);
+    setTimeout(() => rain.remove(), 4400);
+  };
+
   const afterHand = () => new Promise<void>((next) => {
-    const result = session.result;
-    const headline = result === 'won' ? 'Tu as gagné la partie.' : result === 'lost' ? 'Tu n’as plus de jetons.' : null;
+    const { result } = session;
+    const headline = result === 'won' ? 'Tu as gagné la partie !' : result === 'lost' ? 'Tu n’as plus de jetons' : summary();
+    if (result === 'won') celebrate();
     controls.replaceChildren(
-      ...(headline ? [h('p', { class: 'headline', role: 'status' }, headline)] : []),
+      h('p', { class: 'headline', role: 'status' }, headline),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', onclick: () => { controls.replaceChildren(); next(); } }, result ? 'Nouvelle partie' : 'Main suivante')));
+        h('button', { class: 'btn raise', onclick: () => { idle(); next(); } }, result ? 'Nouvelle partie' : 'Main suivante')));
   });
 
   void (async () => {

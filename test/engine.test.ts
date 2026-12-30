@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCards, shuffledDeck } from '../src/engine/cards';
-import { CATEGORIES, categoryOf, evaluate, equity } from '../src/engine/evaluate';
+import { CATEGORIES, categoryOf, bestFive, evaluate, equity } from '../src/engine/evaluate';
 import { Hand, type Action } from '../src/engine/hand';
 
 const cat = (t: string) => CATEGORIES[categoryOf(evaluate(parseCards(t)))];
@@ -31,6 +31,14 @@ describe('évaluation', () => {
     expect(cat('9s 9d Kc Kh Qs Qd 3c')).toBe('double paire');
     expect(cat('9s 9d Kc 2h 4s Qd 3c')).toBe('paire');
     expect(cat('9s 7d Kc 2h 4s Qd 3c')).toBe('carte haute');
+  });
+  it('retrouve les cinq cartes de la meilleure main', () => {
+    const best = (t: string) => bestFive(parseCards(t)).sort((a, b) => a - b);
+    const five = (t: string) => parseCards(t).sort((a, b) => a - b);
+    expect(best('9s 9d 9c Kh Ks 2d 3c')).toEqual(five('9s 9d 9c Kh Ks'));
+    expect(best('Ah 2s 3d 4c 5h Kd Kc')).toEqual(five('Ah 2s 3d 4c 5h'));
+    expect(best('As 9s 7s 3s 2s Kd Kc')).toEqual(five('As 9s 7s 3s 2s'));
+    expect(best('As Kd Qc Jh 9s')).toEqual(five('As Kd Qc Jh 9s'));
   });
   it('ordonne et départage', () => {
     expect(ev('6s 5d 4c 3h 2s')).toBeGreaterThan(ev('5s 4d 3c 2h As'));

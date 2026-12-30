@@ -10,7 +10,7 @@ const DATE = git('log -1 --format=%cd --date=format:%d/%m/%Y');
 
 /** Politique de sécurité de la page publiée : seuls les scripts de l'app s'exécutent, et le réseau se limite au https. */
 const CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "manifest-src 'self'", "worker-src 'self'",
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "font-src 'self'", "manifest-src 'self'", "worker-src 'self'",
   "connect-src 'self' https:", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
@@ -40,6 +40,7 @@ function pwa(): Plugin {
 }
 
 export default defineConfig({
+  build: { assetsInlineLimit: 0 }, // la politique de sécurité refuse les fichiers intégrés en data:
   base: './', // fonctionne à la racine comme sous /poker/
   define: { __APP_VERSION__: VERSION, __APP_DATE__: JSON.stringify(DATE) },
   plugins: [pwa()],
