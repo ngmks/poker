@@ -1,6 +1,5 @@
-import { LEVELS, STYLES } from '../../relay/src/roster';
 import { RelayFailure } from '../ai/relay';
-import { cardLabel, cardName, rankLabel, suitOf, suitSymbol, type Card } from '../engine/cards';
+import { cardName, rankLabel, suitOf, suitSymbol, type Card } from '../engine/cards';
 import { handName } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
 import { HUMAN, type Session, type TableView } from '../session';
@@ -18,7 +17,6 @@ interface SeatView {
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const STREETS: Record<string, string> = { preflop: 'Avant le flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
 function cardEl(c: Card | null, small = false): HTMLElement {
   const size = small ? ' small' : '';
@@ -81,7 +79,6 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
           h('span', { class: 'avatar', 'aria-hidden': 'true' }, p.name.charAt(0).toUpperCase()),
           s && !s.folded && h('span', { class: 'hole' }, ...(s.shown ?? [null, null]).map((c) => cardEl(c, true)))),
         h('strong', {}, p.name, p.id === buttonId && h('span', { class: 'dealer', title: 'Bouton' }, 'D')),
-        h('span', { class: 'traits' }, `${LEVELS[p.spec.level].label}, ${STYLES[p.spec.style].label.toLowerCase()}`),
         h('span', { class: 'stack' }, s ? formatChips(s.stack) : 'Éliminé')),
         frontOf(s, thinkingId === p.id))];
     }));
@@ -242,20 +239,12 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   }
 
   const afterHand = () => new Promise<void>((next) => {
-    const reasons = session.reasons;
     const result = session.result;
     const headline = result === 'won' ? 'Tu as gagné la partie.' : result === 'lost' ? 'Tu n’as plus de jetons.' : null;
     controls.replaceChildren(
       ...(headline ? [h('p', { class: 'headline', role: 'status' }, headline)] : []),
       h('div', { class: 'actions' },
-        reasons.length > 0 && h('button', { class: 'btn', onclick: () => void showReasons() }, 'Ce qu’ils pensaient'),
         h('button', { class: 'btn primary', onclick: () => { controls.replaceChildren(); next(); } }, result ? 'Nouvelle partie' : 'Main suivante')));
-    const showReasons = () => dialog('Ce qu’ils pensaient',
-      [h('ul', { class: 'reasons' }, ...reasons.map((r) => {
-        const cards = session.hand!.seats.find((s) => s.id === r.id)!.cards;
-        return h('li', {}, h('b', {}, r.name), h('span', {}, ` ${cards.map(cardLabel).join(' ')}, ${STREETS[r.street].toLowerCase()}`), h('p', {}, r.text));
-      }))],
-      [{ label: 'Fermer', value: 'ok', primary: true }]);
   });
 
   void (async () => {

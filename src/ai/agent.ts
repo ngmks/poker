@@ -6,7 +6,6 @@ import { requestDecision, type Connection } from './relay';
 
 export interface Choice {
   action: Action;
-  reason: string;
   quota?: Quota;
 }
 
@@ -57,20 +56,9 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
   return { type: legal.canCheck ? 'check' : 'call' };
 }
 
-/** Explication montrée après la main, écrite ici : le modèle ne génère aucun texte. */
-function explain(spot: Spot, odds: Odds): string {
-  const free = spot.need === null;
-  const parts = [
-    !free && `se coucher ${pct(odds.fold)}\u00a0%`,
-    `${free ? 'parole' : 'suivre'} ${pct(odds.passive)}\u00a0%`,
-    spot.raise && `${free ? 'miser' : 'relancer'} ${pct(odds.raise)}\u00a0%`,
-  ].filter(Boolean).join(', ');
-  return `Pensait gagner à ${spot.win}\u00a0%${free ? '' : `, il fallait ${spot.need}\u00a0% pour suivre`}. Avis du modèle : ${parts}.`;
-}
-
 export async function decide(hand: Hand, spec: PlayerSpec, connection: Connection, signal: AbortSignal): Promise<Choice> {
   const spot = readSpot(hand, spec);
-  if (spot.need === null && !spot.raise) return { action: { type: 'check' }, reason: '' };
+  if (spot.need === null && !spot.raise) return { action: { type: 'check' } };
   const { odds, quota } = await requestDecision(connection, spot, signal);
-  return { action: pickAction(hand, spec, odds), reason: explain(spot, odds), quota };
+  return { action: pickAction(hand, spec, odds), quota };
 }

@@ -1,4 +1,4 @@
-/** Niveaux, styles et format des échanges : partagés par l'application et le relais. */
+/** Niveaux, styles (jamais montrés au joueur) et format des échanges : partagés par l'application et le relais. */
 
 /**
  * Un seul modèle pour tous : les niveaux et les styles s'appliquent dans l'application, sur les
@@ -8,20 +8,20 @@
  * - reads : part de ses chances retranchée à chaque relance adverse (trois au plus).
  */
 export const LEVELS = {
-  debutant: { label: 'Débutant', hint: 'se trompe souvent sur ses chances', blur: 0.15, focus: 1, reads: 0 },
-  intermediaire: { label: 'Intermédiaire', hint: 'estime ses chances à peu près', blur: 0.06, focus: 1.5, reads: 0 },
-  avance: { label: 'Avancé', hint: 'estime bien ses chances et se méfie des relances', blur: 0.02, focus: 2.2, reads: 0.06 },
-  expert: { label: 'Expert', hint: 'fait très peu d’erreurs et se méfie des relances', blur: 0, focus: 6, reads: 0.16 },
+  debutant: { blur: 0.15, focus: 1, reads: 0 },
+  intermediaire: { blur: 0.06, focus: 1.5, reads: 0 },
+  avance: { blur: 0.02, focus: 2.2, reads: 0.06 },
+  expert: { blur: 0, focus: 6, reads: 0.16 },
 } as const;
 
 /** Multiplicateurs appliqués aux probabilités du modèle : se coucher, parole ou suivi, mise ou relance. */
 export const STYLES = {
-  serre: { label: 'Serré', hint: 'Joue peu de mains, mais les joue fort', fold: 1.6, passive: 0.7, raise: 1.5 },
-  large: { label: 'Large', hint: 'Joue beaucoup de mains, met la pression', fold: 0.5, passive: 0.9, raise: 2.2 },
-  prudent: { label: 'Prudent', hint: 'Évite les gros pots sans main solide', fold: 1.3, passive: 1.1, raise: 0.4 },
-  payeur: { label: 'Payeur', hint: 'Suit volontiers, relance rarement', fold: 0.4, passive: 2, raise: 0.3 },
-  bluffeur: { label: 'Bluffeur', hint: 'Raconte des histoires avec ses mises', fold: 0.7, passive: 0.6, raise: 3 },
-  equilibre: { label: 'Équilibré', hint: 'Difficile à lire, sans excès', fold: 1, passive: 1, raise: 1 },
+  serre: { fold: 1.6, passive: 0.7, raise: 1.5 },
+  large: { fold: 0.5, passive: 0.9, raise: 2.2 },
+  prudent: { fold: 1.3, passive: 1.1, raise: 0.4 },
+  payeur: { fold: 0.4, passive: 2, raise: 0.3 },
+  bluffeur: { fold: 0.7, passive: 0.6, raise: 3 },
+  equilibre: { fold: 1, passive: 1, raise: 1 },
 } as const;
 
 export type LevelId = keyof typeof LEVELS;

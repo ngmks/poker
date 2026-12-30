@@ -5,6 +5,7 @@ import { autopilot } from '../src/ai/autopilot';
 import { normalizeUrl } from '../src/ai/relay';
 import { cardCode, parseCards } from '../src/engine/cards';
 import { Hand } from '../src/engine/hand';
+import { newGame } from '../src/session';
 
 const newHand = () => new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
 const spec = (level: LevelId, style: StyleId): PlayerSpec => ({ name: 'Ana', level, style });
@@ -72,4 +73,12 @@ it('le pilote automatique joue toujours légalement', () => {
 it("l'adresse du relais est réduite à une origine https", () => {
   expect(normalizeUrl(' poker.moi.workers.dev/etat ')).toBe('https://poker.moi.workers.dev');
   expect(() => normalizeUrl('http://poker.moi.workers.dev')).toThrow();
+});
+
+it('niveaux et styles sont tirés au sort à chaque partie, avec ou sans IA', () => {
+  for (const demo of [true, false]) {
+    const drawn = Array.from({ length: 60 }, () => newGame('Moi', ['Ana', 'Bob', 'Cam'], demo).players.slice(1).map((p) => p.spec!)).flat();
+    expect(new Set(drawn.map((s) => s.level)).size).toBe(4);
+    expect(new Set(drawn.map((s) => s.style)).size).toBe(6);
+  }
 });

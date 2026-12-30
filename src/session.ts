@@ -1,4 +1,4 @@
-import { STYLES, LEVELS, type PlayerSpec, type Quota } from '../relay/src/roster';
+import { STYLES, LEVELS, type LevelId, type PlayerSpec, type Quota, type StyleId } from '../relay/src/roster';
 import { decide, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
 import { RelayFailure, type Connection } from './ai/relay';
@@ -49,18 +49,25 @@ export function loadGame(): SavedGame | null {
 }
 export const clearGame = () => localStorage.removeItem(SAVE_KEY);
 
-export function newGame(humanName: string, opponents: PlayerSpec[], demo: boolean): SavedGame {
+const pick = <T extends string>(table: Record<T, unknown>): T => {
+  const keys = Object.keys(table) as T[];
+  return keys[randomInt(keys.length)];
+};
+
+/** Niveau et style de chaque adversaire sont tirés au sort à chaque partie, et restent inconnus du joueur. */
+export function newGame(humanName: string, opponents: string[], demo: boolean): SavedGame {
   const players: PlayerState[] = [
     { id: HUMAN, name: humanName, stack: START_STACK },
-    ...opponents.map((spec, i) => ({ id: `ia${i + 1}`, spec, name: spec.name, stack: START_STACK })),
+    ...opponents.map((name, i) => ({
+      id: `ia${i + 1}`, name, stack: START_STACK,
+      spec: { name, level: pick<LevelId>(LEVELS), style: pick<StyleId>(STYLES) },
+    })),
   ];
   return { version: 1, demo, players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
 }
 
 export class Session {
   hand: Hand | null = null;
-  /** Raisonnements de la main en cours, à ne montrer qu'une fois la main finie. */
-  reasons: { name: string; id: string; street: string; text: string }[] = [];
   /** Consommation du jour, telle que rapportée par le relais. */
   quota: Quota | null = null;
   private quotaSpent = false;
@@ -98,7 +105,6 @@ export class Session {
     const { game } = this;
     this.save();
     game.handNo++;
-    this.reasons = [];
     const seated = this.alive;
     const [sb, bb] = this.blinds;
     const button = seated.findIndex((p) => p.id === game.buttonId);
@@ -111,7 +117,6 @@ export class Session {
     while (!hand.finished) {
       const player = seated[hand.toAct!];
       const from = hand.events.length;
-      const street = hand.street;
       let action: Action;
       if (player.id === HUMAN) {
         action = await view.askHuman();
@@ -120,7 +125,6 @@ export class Session {
         const choice = await this.choose(player, hand, view);
         view.thinking(null);
         action = choice.action;
-        if (choice.reason) this.reasons.push({ name: player.name, id: player.id, street, text: choice.reason });
         if (choice.quota) this.quota = choice.quota;
       }
       if (this.abort.signal.aborted) return;
@@ -135,7 +139,7 @@ export class Session {
   }
 
   private async choose(player: PlayerState, hand: Hand, view: TableView): Promise<Choice> {
-    const auto = (): Choice => ({ action: autopilot(hand, player.spec!), reason: '' });
+    const auto = (): Choice => ({ action: autopilot(hand, player.spec!) });
     if (this.game.demo || this.quotaSpent) {
       await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
       return auto();
