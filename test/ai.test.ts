@@ -113,6 +113,32 @@ describe('adversaires IA', () => {
     expect(count('payeur', 'call')).toBeGreaterThan(count('large', 'call') + 200);
     expect(count('bluffeur', 'raise')).toBeGreaterThan(count('prudent', 'raise') + 200);
   });
+  it('misent des multiples de 5 au-dessus de la relance minimale, sauf à tapis, même avec des tapis irréguliers', () => {
+    const odds = { fold: 0.1, passive: 0.45, raise: 0.45 };
+    const kinds = { exact: 0, allIn: 0 };
+    for (let k = 0; k < 150; k++) {
+      const hand = new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 31 + Math.floor(Math.random() * 1200) })), 0, 15, 30);
+      while (!hand.finished) {
+        const { raise } = hand.legal();
+        const own = spec('avance', 'bluffeur');
+        const action = [
+          () => pickAction(hand, own, odds),
+          () => autopilot(hand, own),
+          () => settle(hand, { move: 'raise', to: Math.random() < 0.3 ? null : Math.floor(Math.random() * 600) }),
+        ][Math.floor(Math.random() * 3)]();
+        if (action.type === 'raise') {
+          expect(action.to).toBeGreaterThanOrEqual(raise!.min);
+          if (action.to === raise!.max) kinds.allIn++;
+          else {
+            expect(action.to % 5).toBe(0);
+            kinds.exact++;
+          }
+        }
+        hand.act(action);
+      }
+    }
+    expect(Math.min(kinds.exact, kinds.allIn)).toBeGreaterThan(10);
+  });
   it('écartent les options négligeables', () => {
     for (let k = 0; k < 300; k++) expect(pickAction(newHand(), spec('debutant', 'serre'), { fold: 0.04, passive: 0.36, raise: 0.6 }).type).not.toBe('fold');
   });

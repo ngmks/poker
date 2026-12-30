@@ -1,5 +1,5 @@
 import { randomInt } from '../engine/cards';
-import type { Action, Hand, HandEvent } from '../engine/hand';
+import { betTo, type Action, type Hand, type HandEvent } from '../engine/hand';
 import {
   cleanName, MAX_PLAYERS, PROTOCOL, uniqueName, type Link, type PublicPlayer, type Refusal, type Snapshot, type ToGuest, type ToHost,
 } from './protocol';
@@ -40,7 +40,7 @@ export function checkAction(raw: unknown, hand: Hand): Action | null {
     case 'fold': return { type: 'fold' };
     case 'check': return legal.canCheck ? { type: 'check' } : null;
     case 'call': return legal.canCheck ? null : { type: 'call' };
-    case 'raise': return legal.raise && Number.isInteger(a.to) && a.to >= legal.raise.min && a.to <= legal.raise.max ? { type: 'raise', to: a.to } : null;
+    case 'raise': return legal.raise && Number.isInteger(a.to) && a.to >= legal.raise.min && a.to <= legal.raise.max ? { type: 'raise', to: betTo(a.to, legal.raise) } : null;
     default: return null;
   }
 }

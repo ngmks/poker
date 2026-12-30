@@ -32,6 +32,15 @@ export interface Legal {
   raise: { min: number; max: number } | null;
 }
 
+/** Plus petit jeton de la table : toutes les blinds en sont des multiples. */
+export const CHIP = 5;
+
+/** Mise jouable la plus proche de `target` : un multiple du plus petit jeton, jamais sous la relance minimale, ou le tapis exact. */
+export function betTo(target: number, { min, max }: { min: number; max: number }): number {
+  if (target >= max) return max;
+  return Math.min(max, Math.max(Math.ceil(min / CHIP), Math.round(target / CHIP)) * CHIP);
+}
+
 /** Événements publics : visibles par toute la table, jamais les cartes cachées. */
 export type HandEvent =
   | { type: 'blind'; id: string; amount: number; kind: 'small' | 'big' }
