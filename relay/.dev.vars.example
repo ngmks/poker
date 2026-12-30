@@ -1,2 +1,1 @@
-ANTHROPIC_API_KEY= # Clé API créée dans la Claude Console, limitée à un workspace dédié
 ACCESS_CODE= # Code généré par l'application (24 caractères minimum)

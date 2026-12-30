@@ -1,8 +1,8 @@
-import { STYLES, LEVELS, type PlayerSpec } from '../relay/src/roster';
-import { ClaudeAgent, type Choice } from './ai/agent';
+import { STYLES, LEVELS, type PlayerSpec, type Quota } from '../relay/src/roster';
+import { AiAgent, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
 import { emptyStats, summarize, type Stats, type TableInfo } from './ai/prompt';
-import type { Connection } from './ai/relay';
+import { RelayFailure, type Connection } from './ai/relay';
 import { randomInt } from './engine/cards';
 import { Hand, type Action, type HandEvent } from './engine/hand';
 
@@ -27,7 +27,6 @@ export interface SavedGame {
   buttonId: string;
   handNo: number;
   recent: string[];
-  costUsd: number;
 }
 
 export interface TableView {
@@ -36,7 +35,7 @@ export interface TableView {
   askHuman(): Promise<Action>;
   thinking(id: string | null): void;
   say(id: string, text: string): void;
-  /** Claude n'a pas répondu : faut-il réessayer, ou laisser le pilote automatique jouer ce coup ? */
+  /** Le modèle n'a pas répondu : faut-il réessayer, ou laisser le pilote automatique jouer ce coup ? */
   onFailure(name: string, error: Error): Promise<'retry' | 'autopilot'>;
 }
 
@@ -59,20 +58,23 @@ export function newGame(humanName: string, opponents: PlayerSpec[], demo: boolea
     { id: HUMAN, name: humanName, stack: START_STACK, stats: emptyStats() },
     ...opponents.map((spec, i) => ({ id: `ia${i + 1}`, spec, name: spec.name, stack: START_STACK, stats: emptyStats() })),
   ];
-  return { version: 1, demo, players, buttonId: players[randomInt(players.length)].id, handNo: 0, recent: [], costUsd: 0 };
+  return { version: 1, demo, players, buttonId: players[randomInt(players.length)].id, handNo: 0, recent: [] };
 }
 
 export class Session {
   hand: Hand | null = null;
   /** Raisonnements de la main en cours, à ne montrer qu'une fois la main finie. */
   reasons: { name: string; id: string; street: string; text: string }[] = [];
-  private agents = new Map<string, ClaudeAgent>();
+  /** Consommation du jour, telle que rapportée par le relais. */
+  quota: Quota | null = null;
+  private quotaSpent = false;
+  private agents = new Map<string, AiAgent>();
   private abort = new AbortController();
 
   constructor(readonly game: SavedGame, connection: Connection | null) {
     if (!game.demo) {
-      if (!connection) throw new Error('Connexion à Claude manquante.');
-      for (const p of game.players) if (p.spec) this.agents.set(p.id, new ClaudeAgent(p.id, p.spec, connection));
+      if (!connection) throw new Error('Connexion à l’IA manquante.');
+      for (const p of game.players) if (p.spec) this.agents.set(p.id, new AiAgent(p.id, p.spec, connection));
     }
   }
 
@@ -135,7 +137,7 @@ export class Session {
         action = choice.action;
         if (choice.speech) view.say(player.id, choice.speech);
         if (choice.reason) this.reasons.push({ name: player.name, id: player.id, street, text: choice.reason });
-        game.costUsd += choice.costUsd;
+        if (choice.quota) this.quota = choice.quota;
       }
       if (this.abort.signal.aborted) return;
       hand.act(action);
@@ -152,8 +154,8 @@ export class Session {
 
   private async choose(player: PlayerState, hand: Hand, info: TableInfo, view: TableView): Promise<Choice> {
     const agent = this.agents.get(player.id);
-    const auto = (): Choice => ({ action: autopilot(hand, player.spec!), speech: '', reason: '', costUsd: 0 });
-    if (!agent) {
+    const auto = (): Choice => ({ action: autopilot(hand, player.spec!), speech: '', reason: '' });
+    if (!agent || this.quotaSpent) {
       await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
       return auto();
     }
@@ -162,7 +164,11 @@ export class Session {
         return await agent.decide(hand, info, this.abort.signal);
       } catch (e) {
         if (this.abort.signal.aborted) return auto();
-        if ((await view.onFailure(player.name, e as Error)) === 'autopilot') return auto();
+        if ((await view.onFailure(player.name, e as Error)) === 'autopilot') {
+          // Quota épuisé : inutile de reposer la question à chaque coup.
+          if (e instanceof RelayFailure && e.code === 'quota') this.quotaSpent = true;
+          return auto();
+        }
       }
     }
   }

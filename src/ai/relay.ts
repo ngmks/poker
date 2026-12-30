@@ -1,4 +1,4 @@
-import type { DecisionReply, ErrorCode, PlayerSpec } from '../../relay/src/roster';
+import type { DecisionReply, ErrorCode, PlayerSpec, Quota } from '../../relay/src/roster';
 
 export interface Connection {
   url: string;
@@ -7,7 +7,7 @@ export interface Connection {
 
 export interface Turn {
   role: 'user' | 'assistant';
-  content: unknown;
+  content: string;
 }
 
 export class RelayFailure extends Error {
@@ -68,7 +68,7 @@ async function send<T>(c: Connection, path: string, init: RequestInit): Promise<
   return body as T;
 }
 
-export const checkConnection = (c: Connection) => send<{ ok: true }>(c, '/etat', {});
+export const checkConnection = (c: Connection) => send<{ quota: Quota }>(c, '/etat', {});
 
 export const requestDecision = (c: Connection, player: PlayerSpec, messages: Turn[], signal: AbortSignal) =>
   send<DecisionReply>(c, '/decision', {

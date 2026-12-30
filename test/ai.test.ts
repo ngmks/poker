@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ClaudeAgent } from '../src/ai/agent';
+import { AiAgent } from '../src/ai/agent';
 import { autopilot } from '../src/ai/autopilot';
 import { emptyStats, toAction, type TableInfo } from '../src/ai/prompt';
 import { normalizeUrl } from '../src/ai/relay';
@@ -14,15 +14,15 @@ const newHand = () => new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 1000 })
 const connection = { url: 'https://relais.test', code: 'k' };
 afterEach(() => vi.unstubAllGlobals());
 
-describe('instances de Claude', () => {
+describe('adversaires IA', () => {
   it("ne reçoivent que leurs propres cartes, et gardent chacune leur conversation", async () => {
     const bodies: any[] = [];
     vi.stubGlobal('fetch', async (_u: string, init: any) => {
       bodies.push(JSON.parse(init.body));
-      return Response.json({ decision: { action: 'suivre', relance_a: 0, replique: '', raisonnement: '' }, assistant: [{ type: 'text', text: '{}' }], costUsd: 0 });
+      return Response.json({ decision: { action: 'suivre', relance_a: 0, replique: '', raisonnement: '' }, quota: { used: 1, limit: 9000 } });
     });
     const hand = newHand();
-    const agents = ['a', 'b', 'c'].map((id) => new ClaudeAgent(id, { name: info.names[id], level: 'expert', style: 'serre' }, connection));
+    const agents = ['a', 'b', 'c'].map((id) => new AiAgent(id, { name: info.names[id], level: 'expert', style: 'serre' }, connection));
     while (!hand.finished) hand.act((await agents[hand.toAct!].decide(hand, info, new AbortController().signal)).action);
     expect(bodies.length).toBeGreaterThan(8);
     for (const b of bodies) {
@@ -42,10 +42,10 @@ describe('instances de Claude', () => {
       bodies.push(init.body);
       return bodies.length === 1
         ? Response.json({ error: { code: 'surcharge', message: 'x' } }, { status: 503 })
-        : Response.json({ decision: { action: 'parole', relance_a: 0, replique: '', raisonnement: '' }, assistant: [], costUsd: 0 });
+        : Response.json({ decision: { action: 'parole', relance_a: 0, replique: '', raisonnement: '' }, quota: { used: 1, limit: 9000 } });
     });
     const hand = newHand();
-    const agent = new ClaudeAgent('a', { name: 'Ana', level: 'debutant', style: 'large' }, connection);
+    const agent = new AiAgent('a', { name: 'Ana', level: 'debutant', style: 'large' }, connection);
     await expect(agent.decide(hand, info, new AbortController().signal)).rejects.toMatchObject({ code: 'surcharge' });
     await agent.decide(hand, info, new AbortController().signal);
     expect(bodies[1]).toBe(bodies[0]);

@@ -105,7 +105,7 @@ export function situation(hand: Hand, me: string, level: LevelId): string {
   return `${facts.join('\n')}\nActions permises : ${options}.`;
 }
 
-/** Ramène la décision de Claude à une action légale. */
+/** Ramène la décision du modèle à une action légale. */
 export function toAction(d: Decision, legal: Legal): Action {
   const passive: Action = legal.canCheck ? { type: 'check' } : { type: 'call' };
   switch (d.action) {

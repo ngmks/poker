@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Poker contre Claude",
+  "name": "Poker contre l'IA",
   "short_name": "Poker",
-  "description": "Texas Hold'em contre plusieurs instances de Claude.",
+  "description": "Texas Hold'em contre plusieurs IA.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

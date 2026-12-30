@@ -71,8 +71,8 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
       h('span', {}, `Main ${game.handNo}`),
       h('span', {}, `Blinds ${hand.smallBlind}/${hand.bigBlind}`),
-      h('span', { class: 'cost', title: 'Coût API estimé depuis le début de la partie' },
-        game.demo ? 'Démo' : `${game.costUsd.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })} $`));
+      h('span', { class: 'cost', title: 'Part du quota gratuit utilisée aujourd’hui' },
+        game.demo ? 'Démo' : session.quota ? `Quota ${Math.ceil((100 * session.quota.used) / session.quota.limit)} %` : ''));
 
     rivals.replaceChildren(...game.players.flatMap((p, i) => {
       if (!p.spec) return [];
@@ -200,7 +200,9 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
       const known = error instanceof RelayFailure;
       return (await dialog(`${name} ne répond pas`,
         [h('p', {}, known ? error.message : 'Une erreur inattendue est survenue.'),
-          h('p', {}, 'Tu peux réessayer, ou laisser un pilote automatique sans IA jouer ce coup à sa place.')],
+          h('p', {}, known && error.code === 'quota'
+            ? 'Le pilote automatique, sans IA, peut jouer pour tous tes adversaires jusqu’à ce que tu quittes la table.'
+            : 'Tu peux réessayer, ou laisser le pilote automatique, sans IA, jouer ce coup à sa place.')],
         [{ label: 'Pilote automatique', value: 'autopilot' }, { label: 'Réessayer', value: 'retry', primary: true }])) as 'retry' | 'autopilot';
     },
   };

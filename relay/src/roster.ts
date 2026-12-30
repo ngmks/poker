@@ -3,32 +3,32 @@
 export const LEVELS = {
   debutant: {
     label: 'Débutant',
-    model: 'claude-haiku-5-5',
-    modelLabel: 'Haiku 5.5',
-    effort: 'low',
+    model: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    modelLabel: 'Llama 4 Scout',
+    effort: null,
     brief:
       "Tu joues comme un amateur du dimanche. Tu regardes surtout tes deux cartes et tu ne calcules pas les cotes. Tu surestimes les as faibles, les figures dépareillées et les petites paires, tu paies souvent « pour voir », tes montants de relance sont approximatifs et tu oublies que l'adversaire peut avoir mieux. Commets ces erreurs naturellement, sans les signaler.",
   },
   intermediaire: {
     label: 'Intermédiaire',
-    model: 'claude-haiku-5-5',
-    modelLabel: 'Haiku 5.5',
-    effort: 'medium',
+    model: '@cf/mistralai/mistral-small-3.1-24b-instruct',
+    modelLabel: 'Mistral Small 3.1',
+    effort: null,
     brief:
       "Tu es un joueur régulier de parties entre amis. Tu choisis tes mains de départ avec bon sens, tu compares le prix à payer à tes chances, et tu mises tes bonnes mains. Tu penses peu à ce que les autres croient de ton jeu et tu ajustes rarement ta stratégie.",
   },
   avance: {
     label: 'Avancé',
-    model: 'claude-sonnet-5-6',
-    modelLabel: 'Sonnet 5.6',
+    model: '@cf/openai/gpt-oss-120b',
+    modelLabel: 'GPT-OSS 120B',
     effort: 'low',
     brief:
       "Tu es un joueur de club solide. Tu tiens compte de la position, de la profondeur des tapis et des cotes. Tu attribues à chaque adversaire un éventail de mains d'après ses actions, et tu adaptes tes montants au tableau.",
   },
   expert: {
     label: 'Expert',
-    model: 'claude-opus-5-6',
-    modelLabel: 'Opus 5.6',
+    model: '@cf/openai/gpt-oss-120b',
+    modelLabel: 'GPT-OSS 120B, réflexion plus longue',
     effort: 'medium',
     brief:
       "Tu es un professionnel des tournois. Tu raisonnes en éventails de mains, en équité et en valeur espérée, tu équilibres mises pour la valeur et bluffs, tu exploites les tendances chiffrées de chaque adversaire et tu changes de rythme quand on commence à te lire.",
@@ -79,7 +79,7 @@ export interface PlayerSpec {
 
 export const ACTIONS = ['se_coucher', 'parole', 'suivre', 'relancer', 'tapis'] as const;
 
-/** Ce que Claude renvoie à chaque décision. */
+/** Ce que le modèle renvoie à chaque décision. */
 export interface Decision {
   action: (typeof ACTIONS)[number];
   /** Total de la mise après relance ; ignoré pour les autres actions. */
@@ -88,15 +88,19 @@ export interface Decision {
   raisonnement: string;
 }
 
+export interface Quota {
+  used: number;
+  limit: number;
+}
+
 export interface DecisionReply {
   decision: Decision;
-  /** Tour de Claude à rejouer tel quel dans la suite de la conversation. */
-  assistant: unknown[];
-  costUsd: number;
+  /** Unités de calcul Workers AI consommées aujourd'hui par ce relais. */
+  quota: Quota;
 }
 
 export type ErrorCode =
-  | 'code_acces' | 'origine' | 'configuration' | 'cle_refusee' | 'credit' | 'surcharge' | 'reponse_invalide' | 'requete' | 'reseau';
+  | 'code_acces' | 'origine' | 'configuration' | 'quota' | 'surcharge' | 'reponse_invalide' | 'requete' | 'reseau';
 
 export function systemPrompt(p: PlayerSpec): string {
   return `Tu es ${p.name}, joueur assis à une table de poker Texas Hold'em No Limit. La partie se joue en jetons fictifs, sans argent réel, jusqu'à ce qu'un seul joueur ait tous les jetons. Les autres joueurs sont un humain et d'autres joueurs indépendants de toi.
@@ -113,8 +117,8 @@ Ton niveau dit comment tu réfléchis, ton style dit quel genre de coups tu rech
 
 À chaque message, tu reçois ce qui s'est passé depuis ta dernière décision et les actions permises. Les cartes sont écrites rang puis couleur : T = dix, J = valet, Q = dame, K = roi, A = as ; c = trèfle, d = carreau, h = cœur, s = pique. Tu ne connais que tes propres cartes et le tableau.
 
-Réponds avec :
-- action : une des actions permises.
+Réponds uniquement par un objet JSON avec ces quatre champs :
+- action : une des actions permises, écrite exactement comme indiqué.
 - relance_a : si tu relances, le total de ta mise sur ce tour après la relance, dans les bornes indiquées. Sinon 0.
 - replique : une courte phrase dite à voix haute, en français, dans ton caractère. Tout le monde l'entend, alors ne révèle pas tes cartes ; tu peux bluffer. Laisse vide la plupart du temps, comme un vrai joueur.
 - raisonnement : en une phrase en français, la vraie raison de ton choix. Elle reste secrète jusqu'à la fin de la main.`;

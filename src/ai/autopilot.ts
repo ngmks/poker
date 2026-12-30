@@ -2,7 +2,7 @@ import type { LevelId, StyleId } from '../../relay/src/roster';
 import { equity } from '../engine/evaluate';
 import type { Action, Hand } from '../engine/hand';
 
-/** Joueur de remplacement sans IA : mode démo, ou secours quand Claude ne répond pas. */
+/** Joueur de remplacement sans IA : mode démo, ou secours quand le modèle ne répond pas. */
 const TEMPER: Record<StyleId, { loose: number; push: number; bluff: number }> = {
   serre: { loose: -0.06, push: 0.6, bluff: 0.04 },
   large: { loose: 0.06, push: 0.6, bluff: 0.12 },

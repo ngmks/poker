@@ -1,7 +1,7 @@
 type Child = Node | string | null | false | undefined;
 type Props = Record<string, unknown>;
 
-/** Crée un élément. Le texte passe toujours par des nœuds texte : aucune réponse de Claude n'est lue comme du HTML. */
+/** Crée un élément. Le texte passe toujours par des nœuds texte : aucune réponse d'un modèle n'est lue comme du HTML. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {

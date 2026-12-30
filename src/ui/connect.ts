@@ -2,8 +2,6 @@ import { checkConnection, clearConnection, generateCode, loadConnection, normali
 import { h } from './dom';
 
 const DEPLOY_URL = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ngmks/poker/tree/main/relay';
-const KEYS_URL = 'https://platform.claude.com/keys/api-keys';
-const LIMITS_URL = 'https://platform.claude.com/spending/spend-limits';
 
 const link = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
@@ -51,12 +49,12 @@ export function connectScreen(root: HTMLElement, back: () => void): void {
 
   root.replaceChildren(h('main', { class: 'setup' },
     h('button', { class: 'link', onclick: back }, '‹ Retour'),
-    h('h1', {}, 'Connecter Claude'),
-    h('p', { class: 'lede' }, 'Ta clé API reste dans un petit relais sur ton compte Cloudflare. Cette app ne la voit jamais : elle ne connaît que l’adresse du relais et un code d’accès, qui ne sert qu’à jouer au poker.'),
+    h('h1', {}, 'Connecter l’IA'),
+    h('p', { class: 'lede' }, 'Tes adversaires pensent grâce au quota gratuit de Cloudflare Workers AI, par un petit relais installé sur ton propre compte. L’adresse et le code restent sur cet appareil.'),
     h('ol', { class: 'steps' },
-      h('li', {}, h('strong', {}, 'Crée une clé API'), h('p', {}, 'Dans la ', link(KEYS_URL, 'Claude Console'), ', limite-la à un workspace réservé au poker, puis fixe un ', link(LIMITS_URL, 'plafond de dépense mensuel'), ' à ce workspace.')),
       h('li', {}, h('strong', {}, 'Génère un code d’accès'), h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: generate }, 'Générer et copier'))),
-      h('li', {}, h('strong', {}, 'Installe le relais'), h('p', {}, link(DEPLOY_URL, 'Ouvre Cloudflare'), ' et colle la clé dans ANTHROPIC_API_KEY et le code dans ACCESS_CODE. Ne colle jamais la clé ici.'))),
+      h('li', {}, h('strong', {}, 'Installe le relais'), h('p', {}, link(DEPLOY_URL, 'Ouvre Cloudflare'), ', puis colle le code dans ACCESS_CODE.')),
+      h('li', {}, h('strong', {}, 'Colle l’adresse du relais'), h('p', {}, 'Cloudflare l’affiche à la fin de l’installation. Elle finit par workers.dev.'))),
     h('form', { onsubmit },
       h('label', { class: 'field' }, 'Adresse du relais', url),
       h('label', { class: 'field' }, 'Code d’accès', code),

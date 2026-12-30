@@ -1,12 +1,10 @@
 # Relais du poker
 
-Petit Worker Cloudflare qui garde la clé API Claude et ne sait faire qu'une chose : demander à Claude une décision de poker.
+Petit Worker Cloudflare qui demande des décisions de poker aux modèles de [Workers AI](https://developers.cloudflare.com/workers-ai/). Aucune clé de modèle n'est nécessaire : le relais utilise le quota gratuit de ton compte Cloudflare.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ngmks/poker/tree/main/relay)
 
-Deux secrets sont demandés à l'installation :
+Un seul secret est demandé : `ACCESS_CODE`, généré par l'application (écran « Connecter l'IA »). Sans ce code, le relais refuse tout.
 
-- `ANTHROPIC_API_KEY` : clé créée dans la [Claude Console](https://platform.claude.com/keys/api-keys), limitée à un workspace réservé au poker.
-- `ACCESS_CODE` : code généré par l'application, écran « Connecter Claude ».
-
-`ALLOWED_ORIGINS`, dans `wrangler.jsonc`, liste les adresses web autorisées.
+- `DAILY_NEURONS` : plafond quotidien d'unités de calcul, 9 000 par défaut. Workers AI en offre [10 000 par jour](https://developers.cloudflare.com/workers-ai/platform/pricing/), remis à zéro à minuit UTC. Le relais réserve le coût maximal de chaque demande avant de l'envoyer, donc il ne dépasse pas ce plafond, même sur une offre payante. Il ne voit pas ce que d'autres projets du même compte consomment.
+- `ALLOWED_ORIGINS` : adresses web autorisées.

@@ -54,7 +54,7 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
 
     root.replaceChildren(h('main', { class: 'setup' },
       h('h1', {}, 'Poker'),
-      h('p', { class: 'lede' }, 'Texas Hold’em sans limite. Chaque adversaire est une instance de Claude distincte, qui ne voit que ses propres cartes.'),
+      h('p', { class: 'lede' }, 'Texas Hold’em sans limite. Chaque adversaire est une IA distincte, qui ne voit que ses propres cartes.'),
       canResume && h('button', { class: 'btn resume', onclick: () => go.play(saved) },
         h('strong', {}, 'Reprendre la partie'),
         h('span', {}, `Main ${saved.handNo + 1}, ${formatChips(saved.players[0].stack)} jetons`)),
@@ -65,7 +65,7 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
       h('h2', {}, 'Tes adversaires'),
       h('ul', { class: 'roster' }, ...prefs.opponents.map((o, i) => {
         const hint = h('p', { class: 'hint' });
-        const describe = () => { hint.textContent = `${STYLES[o.style].hint}. Joué par ${LEVELS[o.level].modelLabel.replace(' ', '\u00a0')}.`; };
+        const describe = () => { hint.textContent = `${STYLES[o.style].hint}. Joué par ${LEVELS[o.level].modelLabel.replaceAll(' ', '\u00a0')}.`; };
         describe();
         return h('li', { class: `seat-${i + 1}` },
           h('div', { class: 'roster-head' },
@@ -93,10 +93,10 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
       }, 'Ajouter un adversaire'),
       h('div', { class: 'start' },
         connected
-          ? h('button', { class: 'btn primary', onclick: () => start(false) }, 'Jouer contre Claude')
-          : h('button', { class: 'btn primary', onclick: go.connect }, 'Connecter Claude'),
+          ? h('button', { class: 'btn primary', onclick: () => start(false) }, 'Jouer contre l’IA')
+          : h('button', { class: 'btn primary', onclick: go.connect }, 'Connecter l’IA'),
         h('div', { class: 'links' },
-          h('button', { class: 'link', onclick: () => start(true) }, 'Essayer sans Claude'),
+          h('button', { class: 'link', onclick: () => start(true) }, 'Jouer sans IA'),
           connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion'))),
       h('p', { class: 'hint' }, versionLabel)));
   };
