@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCards, shuffledDeck } from '../src/engine/cards';
-import { CATEGORIES, categoryOf, bestFive, evaluate, equity } from '../src/engine/evaluate';
+import { CATEGORIES, categoryOf, bestFive, describe as describeHand, evaluate, equity } from '../src/engine/evaluate';
 import { Hand, type Action } from '../src/engine/hand';
 
 const cat = (t: string) => CATEGORIES[categoryOf(evaluate(parseCards(t)))];
@@ -39,6 +39,27 @@ describe('évaluation', () => {
     expect(best('Ah 2s 3d 4c 5h Kd Kc')).toEqual(five('Ah 2s 3d 4c 5h'));
     expect(best('As 9s 7s 3s 2s Kd Kc')).toEqual(five('As 9s 7s 3s 2s'));
     expect(best('As Kd Qc Jh 9s')).toEqual(five('As Kd Qc Jh 9s'));
+  });
+  it('nomme la main en clair', () => {
+    const name = (t: string) => describeHand(parseCards(t)).text;
+    expect(name('6h 9d 2h Qh 8d Ts Jc')).toBe('quinte à la dame');
+    expect(name('Tc Ac 2h Qh 8d Ts Jc')).toBe('paire de 10');
+    expect(name('Ah 2s 3d 4c 5h Kd Kc')).toBe('quinte au 5');
+    expect(name('Ah 2h 3h 4h 5h Kd Kc')).toBe('quinte flush au 5');
+    expect(name('As Ad Kc Kh 4s 2d 3c')).toBe('double paire, as et rois');
+    expect(name('9s 9d 9c Kh Ks 2d 2c')).toBe('full aux 9 par les rois');
+    expect(name('As 9s 7s 3s 2s Kd Kc')).toBe('couleur à l’as');
+    expect(name('9s 7d Kc 2h 4s Qd 3c')).toBe('roi en carte haute');
+    expect(name('As 9d 7c 5h 2s')).toBe('as en carte haute');
+    expect(name('As Ad Kc Jh 4s 2d 3c')).toBe('paire d’as');
+  });
+  it('dit quelle carte départage deux mains de même nom', () => {
+    const board = 'Th 8d 4c 3s 2c';
+    const versus = (a: string, b: string) => describeHand(parseCards(`${a} ${board}`), parseCards(`${b} ${board}`)).text;
+    expect(versus('Ts Kd', 'Tc Jd')).toBe('paire de 10, kicker roi');
+    expect(versus('Tc Jd', 'Ts Kd')).toBe('paire de 10, kicker valet');
+    expect(versus('Ts Kd', 'Tc Kh')).toBe('paire de 10');
+    expect(versus('Ts Kd', '9c 9h')).toBe('paire de 10');
   });
   it('ordonne et départage', () => {
     expect(ev('6s 5d 4c 3h 2s')).toBeGreaterThan(ev('5s 4d 3c 2h As'));

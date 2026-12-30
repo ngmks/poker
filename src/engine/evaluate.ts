@@ -86,6 +86,51 @@ export function bestFive(cards: readonly Card[]): Card[] {
   return search(cards, 0)!;
 }
 
+/** Rangs groupés par importance : d'abord les cartes répétées, puis les plus hautes. */
+const byWeight = (cards: readonly Card[]) => {
+  const n = (c: Card) => cards.filter((o) => rankOf(o) === rankOf(c)).length;
+  const wheel = [4, 8].includes(categoryOf(evaluate(cards))) && cards.some((c) => rankOf(c) === 0) && cards.some((c) => rankOf(c) === 12);
+  const rank = (c: Card) => (wheel && rankOf(c) === 12 ? -1 : rankOf(c)); // dans A-2-3-4-5, l'as est la plus basse
+  return [...cards].sort((a, b) => n(b) - n(a) || rank(b) - rank(a) || b - a);
+};
+
+export interface Described {
+  /** Les cinq cartes, de la plus importante à la moins importante. */
+  cards: Card[];
+  /** Par exemple « paire de 10 » ou « quinte à la dame ». */
+  text: string;
+}
+
+const NAMES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'valet', 'dame', 'roi', 'as'];
+const one = (r: number) => NAMES[r];
+const many = (r: number) => (r === 12 || r < 9 ? NAMES[r] : `${NAMES[r]}s`);
+const of = (r: number) => (r === 12 ? 'd’as' : `de ${many(r)}`);
+const upTo = (r: number) => (r === 12 ? 'à l’as' : r === 10 ? 'à la dame' : `au ${one(r)}`);
+const to = (r: number) => `aux ${many(r)}`;
+
+/** Nomme la meilleure main. Avec `rival`, ajoute la carte qui les départage quand les deux portent le même nom. */
+export function describe(all: readonly Card[], rival?: readonly Card[]): Described {
+  const cards = byWeight(bestFive(all));
+  const r = cards.map(rankOf);
+  const text = [
+    () => `${one(r[0])} en carte haute`,
+    () => `paire ${of(r[0])}`,
+    () => `double paire, ${many(r[0])} et ${many(r[2])}`,
+    () => `brelan ${of(r[0])}`,
+    () => `quinte ${upTo(r[0])}`,
+    () => `couleur ${upTo(r[0])}`,
+    () => `full ${to(r[0])} par les ${many(r[3])}`,
+    () => `carré ${of(r[0])}`,
+    () => `quinte flush ${upTo(r[0])}`,
+  ][categoryOf(evaluate(all))]();
+  if (rival) {
+    const other = describe(rival);
+    const i = r.findIndex((x, k) => x !== rankOf(other.cards[k]));
+    if (other.text === text && i >= 0) return { cards, text: `${text}, kicker ${one(r[i])}` };
+  }
+  return { cards, text };
+}
+
 /** Part du pot espérée contre `opponents` mains au hasard, estimée par tirages. */
 export function equity(hole: readonly Card[], board: readonly Card[], opponents: number, trials = 400): number {
   const known = new Set([...hole, ...board]);
