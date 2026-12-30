@@ -40,16 +40,14 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   let board: Card[] = [];
   let pot = 0;
   let thinkingId: string | null = null;
-  let speech: { id: string; text: string } | null = null;
   let closed = false;
 
   const top = h('header', { class: 'topbar' });
   const rivals = h('section', { class: 'rivals', 'aria-label': 'Adversaires' });
-  const speechEl = h('p', { class: 'speech', 'aria-live': 'polite' });
   const center = h('section', { class: 'board', 'aria-label': 'Tableau' });
   const me = h('section', { class: 'me', 'aria-label': 'Ta main' });
   const controls = h('section', { class: 'controls', 'aria-label': 'Tes actions' });
-  root.replaceChildren(h('main', { class: 'table' }, top, rivals, speechEl, center, me, controls));
+  root.replaceChildren(h('main', { class: 'table' }, top, rivals, center, me, controls));
 
   const leave = () => {
     closed = true;
@@ -89,7 +87,6 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     }));
 
     const onTable = Object.values(seats).reduce((sum, s) => sum + s.bet, 0);
-    speechEl.replaceChildren(...(speech ? [h('b', {}, names[speech.id]), ` « ${speech.text} »`] : []));
     center.replaceChildren(
       h('div', { class: 'cards' }, ...Array.from({ length: 5 }, (_, i) => (board[i] === undefined ? h('span', { class: 'slot' }) : cardEl(board[i])))),
       h('p', { class: 'pot' }, 'Pot ', h('strong', {}, formatChips(pot)),
@@ -166,7 +163,6 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, folded: false, last: '', shown: null, winner: false };
         board = [];
         pot = 0;
-        speech = null;
         controls.replaceChildren();
         draw();
         return;
@@ -189,10 +185,6 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     }),
     thinking(id) {
       thinkingId = id;
-      draw();
-    },
-    say(id, text) {
-      speech = { id, text };
       draw();
     },
     async onFailure(name, error) {

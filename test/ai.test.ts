@@ -1,64 +1,63 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AiAgent } from '../src/ai/agent';
+import { LEVELS, STYLES, type LevelId, type PlayerSpec, type StyleId } from '../relay/src/roster';
+import { decide, pickAction, readSpot } from '../src/ai/agent';
 import { autopilot } from '../src/ai/autopilot';
-import { emptyStats, toAction, type TableInfo } from '../src/ai/prompt';
 import { normalizeUrl } from '../src/ai/relay';
-import { cardCode } from '../src/engine/cards';
-import { Hand, type Legal } from '../src/engine/hand';
+import { cardCode, parseCards } from '../src/engine/cards';
+import { Hand } from '../src/engine/hand';
 
-const info: TableInfo = {
-  handNo: 1, recent: [], names: { a: 'Ana', b: 'Bob', c: 'Cam' },
-  stats: { a: emptyStats(), b: emptyStats(), c: emptyStats() },
-};
 const newHand = () => new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
-const connection = { url: 'https://relais.test', code: 'k' };
+const spec = (level: LevelId, style: StyleId): PlayerSpec => ({ name: 'Ana', level, style });
+const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('adversaires IA', () => {
-  it("ne reçoivent que leurs propres cartes, et gardent chacune leur conversation", async () => {
-    const bodies: any[] = [];
+  it("n'envoient que leurs propres cartes, en une ligne, et jouent toujours légalement", async () => {
+    let body: any;
     vi.stubGlobal('fetch', async (_u: string, init: any) => {
-      bodies.push(JSON.parse(init.body));
-      return Response.json({ decision: { action: 'suivre', relance_a: 0, replique: '', raisonnement: '' }, quota: { used: 1, limit: 9000 } });
+      body = JSON.parse(init.body);
+      return Response.json({ odds: { fold: 0.2, passive: 0.4, raise: 0.4 }, quota: { used: 1, limit: 9000 } });
     });
-    const hand = newHand();
-    const agents = ['a', 'b', 'c'].map((id) => new AiAgent(id, { name: info.names[id], level: 'expert', style: 'serre' }, connection));
-    while (!hand.finished) hand.act((await agents[hand.toAct!].decide(hand, info, new AbortController().signal)).action);
-    expect(bodies.length).toBeGreaterThan(8);
-    for (const b of bodies) {
-      const text = b.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content).join('\n');
-      for (const s of hand.seats) {
-        // Mot entier : « Ac » est aussi le début de « Actions ».
-        const seen = s.cards.some((c) => new RegExp(`\\b${cardCode(c)}\\b`).test(text));
-        expect(seen).toBe(info.names[s.id] === b.player.name);
+    const levels = Object.keys(LEVELS) as LevelId[];
+    const styles = Object.keys(STYLES) as StyleId[];
+    for (let k = 0; k < 48; k++) {
+      const hand = newHand();
+      while (!hand.finished) {
+        const { cards } = hand.seats[hand.toAct!];
+        body = null;
+        const { action } = await decide(hand, spec(levels[k % 4], styles[k % 6]), { url: 'https://relais.test', code: 'k' }, signal);
+        if (body) {
+          expect(Object.keys(body)).toEqual(['hand', 'win', 'need', 'raise']);
+          if (!hand.board.length) expect(body.hand).toBe(cards.map(cardCode).join(' '));
+        }
+        hand.act(action);
       }
+      expect(hand.seats.reduce((t, s) => t + s.stack, 0)).toBe(3000);
     }
-    const last = bodies.at(-1);
-    expect(last.messages).toHaveLength(7); // quatre tours d'enchères, trois réponses
   });
-  it('repose la même question après un échec', async () => {
-    const bodies: string[] = [];
-    vi.stubGlobal('fetch', async (_u: string, init: any) => {
-      bodies.push(init.body);
-      return bodies.length === 1
-        ? Response.json({ error: { code: 'surcharge', message: 'x' } }, { status: 503 })
-        : Response.json({ decision: { action: 'parole', relance_a: 0, replique: '', raisonnement: '' }, quota: { used: 1, limit: 9000 } });
-    });
+  it('voient leur style changer leurs coups à probabilités égales', () => {
+    const count = (style: StyleId, type: string) => {
+      const hand = newHand();
+      let n = 0;
+      for (let k = 0; k < 1000; k++) if (pickAction(hand, spec('intermediaire', style), { fold: 0.4, passive: 0.35, raise: 0.25 }).type === type) n++;
+      return n;
+    };
+    expect(count('serre', 'fold')).toBeGreaterThan(count('payeur', 'fold') + 200);
+    expect(count('payeur', 'call')).toBeGreaterThan(count('large', 'call') + 200);
+    expect(count('bluffeur', 'raise')).toBeGreaterThan(count('prudent', 'raise') + 200);
+  });
+  it('écartent les options négligeables', () => {
+    for (let k = 0; k < 300; k++) expect(pickAction(newHand(), spec('debutant', 'serre'), { fold: 0.04, passive: 0.36, raise: 0.6 }).type).not.toBe('fold');
+  });
+  it('estiment leurs chances selon leur niveau', () => {
     const hand = newHand();
-    const agent = new AiAgent('a', { name: 'Ana', level: 'debutant', style: 'large' }, connection);
-    await expect(agent.decide(hand, info, new AbortController().signal)).rejects.toMatchObject({ code: 'surcharge' });
-    await agent.decide(hand, info, new AbortController().signal);
-    expect(bodies[1]).toBe(bodies[0]);
-  });
-  it('voient leurs décisions ramenées à une action légale', () => {
-    const d = (action: any, relance_a = 0) => ({ action, relance_a, replique: '', raisonnement: '' });
-    const facing: Legal = { canCheck: false, callAmount: 20, raise: { min: 40, max: 500 } };
-    const free: Legal = { canCheck: true, callAmount: 0, raise: null };
-    expect(toAction(d('se_coucher'), free)).toEqual({ type: 'check' });
-    expect(toAction(d('parole'), facing)).toEqual({ type: 'fold' });
-    expect(toAction(d('relancer', 9999), facing)).toEqual({ type: 'raise', to: 500 });
-    expect(toAction(d('relancer', 1), facing)).toEqual({ type: 'raise', to: 40 });
-    expect(toAction(d('tapis'), { ...facing, raise: null })).toEqual({ type: 'call' });
+    hand.seats[hand.toAct!].cards = parseCards('Ah As');
+    const spread = (level: LevelId) => {
+      const w = Array.from({ length: 40 }, () => readSpot(hand, spec(level, 'equilibre')).win);
+      return Math.max(...w) - Math.min(...w);
+    };
+    expect(spread('debutant')).toBeGreaterThan(spread('expert'));
+    expect(readSpot(hand, spec('expert', 'equilibre'))).toMatchObject({ hand: 'Ah As', need: 40, raise: true });
   });
 });
 

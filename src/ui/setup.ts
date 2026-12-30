@@ -54,7 +54,7 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
 
     root.replaceChildren(h('main', { class: 'setup' },
       h('h1', {}, 'Poker'),
-      h('p', { class: 'lede' }, 'Texas Hold’em sans limite. Chaque adversaire est une IA distincte, qui ne voit que ses propres cartes.'),
+      h('p', { class: 'lede' }, 'Texas Hold’em sans limite. Chaque adversaire a son niveau et son style, et ne voit que ses propres cartes.'),
       canResume && h('button', { class: 'btn resume', onclick: () => go.play(saved) },
         h('strong', {}, 'Reprendre la partie'),
         h('span', {}, `Main ${saved.handNo + 1}, ${formatChips(saved.players[0].stack)} jetons`)),
@@ -65,7 +65,7 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
       h('h2', {}, 'Tes adversaires'),
       h('ul', { class: 'roster' }, ...prefs.opponents.map((o, i) => {
         const hint = h('p', { class: 'hint' });
-        const describe = () => { hint.textContent = `${STYLES[o.style].hint}. Joué par ${LEVELS[o.level].modelLabel.replaceAll(' ', '\u00a0')}.`; };
+        const describe = () => { hint.textContent = `${STYLES[o.style].hint} ; ${LEVELS[o.level].hint}.`; };
         describe();
         return h('li', { class: `seat-${i + 1}` },
           h('div', { class: 'roster-head' },

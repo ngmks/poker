@@ -1,15 +1,16 @@
 # Poker contre l'IA
 
-PWA de Texas Hold'em sans limite, en jetons fictifs : https://ngmks.github.io/poker/. Chaque adversaire est une IA distincte, avec sa propre conversation, son niveau et son style. Elle ne reçoit que ses cartes et ce que toute la table a vu.
+PWA de Texas Hold'em sans limite, en jetons fictifs : https://ngmks.github.io/poker/. Chaque adversaire a son niveau et son style, et ne connaît que ses cartes et ce que toute la table a vu.
 
-| Niveau | Modèle | Aides reçues |
-| --- | --- | --- |
-| Débutant | Llama 4 Scout | aucune |
-| Intermédiaire | Mistral Small 3.1 | main actuelle, cote du pot |
-| Avancé | GPT-OSS 120B, réflexion courte | + équité, tendances des adversaires |
-| Expert | GPT-OSS 120B, réflexion moyenne | + équité, tendances des adversaires |
+« Jouer sans IA » utilise des adversaires programmés.
 
-Styles : serré, large, prudent, payeur, bluffeur, équilibré. « Jouer sans IA » utilise des adversaires programmés.
+## Consommation
+
+Un seul modèle joue tous les adversaires : [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/), un modèle de décision. Il ne rédige rien : il renvoie une probabilité pour chaque action permise, et seuls les jetons d'entrée sont comptés.
+
+- Le message envoyé tient en une ligne : `Pair. Win 48%, need 30%.` Il fait environ 135 jetons, dont 113 incompressibles, soit environ 0,5 neurone.
+- Les chances de gagner sont calculées sur le téléphone.
+- Le niveau (erreur d'estimation, constance, méfiance face aux relances) et le style (goût pour se coucher, suivre ou relancer) sont appliqués sur le téléphone aux probabilités reçues. Ils ne coûtent aucun jeton.
 
 ## Connexion à l'IA
 

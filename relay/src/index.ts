@@ -1,7 +1,4 @@
-import {
-  ACTIONS, LEVELS, STYLES, systemPrompt,
-  type Decision, type DecisionReply, type ErrorCode, type PlayerSpec, type Quota,
-} from './roster';
+import { HANDS, type DecisionReply, type ErrorCode, type Odds, type Quota, type Spot } from './roster';
 
 interface Stub {
   fetch(url: string, init?: RequestInit): Promise<Response>;
@@ -14,35 +11,18 @@ export interface Env {
   DAILY_NEURONS?: string;
 }
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 const MIN_CODE_LENGTH = 24;
-const MAX_BODY_CHARS = 60_000;
-const MAX_MESSAGES = 80;
-const MAX_TOKENS = 3000;
+const MAX_BODY_CHARS = 200;
 
-/** Neurones par million de jetons, entrée / sortie : https://developers.cloudflare.com/workers-ai/platform/pricing/ (30/12/2026) */
-const PRICES: Record<string, [number, number]> = {
-  '@cf/meta/llama-4-scout-17b-16e-instruct': [24545, 77273],
-  '@cf/mistralai/mistral-small-3.1-24b-instruct': [31876, 50488],
-  '@cf/openai/gpt-oss-120b': [31818, 68182],
-};
-const neurons = (model: string, input: number, output: number) => (input * PRICES[model][0] + output * PRICES[model][1]) / 1e6;
-
-const DECISION_SCHEMA = {
-  type: 'object',
-  properties: {
-    action: { type: 'string', enum: [...ACTIONS] },
-    relance_a: { type: 'integer' },
-    replique: { type: 'string' },
-    raisonnement: { type: 'string' },
-  },
-  required: ['action', 'relance_a', 'replique', 'raisonnement'],
-  additionalProperties: false,
-};
+/**
+ * Modèle de décision : il ne génère pas de texte, il renvoie une probabilité par option permise.
+ * Seuls les jetons d'entrée sont comptés, 3 455 neurones par million :
+ * https://developers.cloudflare.com/workers-ai/platform/pricing/ (30/12/2026)
+ */
+const MODEL = 'clef-flash';
+const NEURONS_PER_TOKEN = 3455 / 1e6;
+/** Réservé avant chaque appel ; une décision réelle fait environ 135 jetons, dont 113 incompressibles. */
+const MAX_TOKENS = 300;
 
 class RelayError extends Error {
   constructor(readonly status: number, readonly code: ErrorCode, message: string) {
@@ -98,80 +78,59 @@ function badRequest(why: string): never {
   throw new RelayError(400, 'requete', `Requête invalide : ${why}.`);
 }
 
-/** Le relais n'accepte qu'une partie de poker : modèle, consignes et format sont décidés ici, pas par l'appelant. */
-export function parseBody(raw: string): { player: PlayerSpec; messages: Message[] } {
+const CARDS = /^[2-9TJQKA][cdhs] [2-9TJQKA][cdhs]$/;
+const isPercent = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 100;
+
+/** Le relais n'accepte qu'une situation de poker : modèle, question et options sont décidés ici, pas par l'appelant. */
+export function parseSpot(raw: string): Spot {
   if (raw.length > MAX_BODY_CHARS) badRequest('trop longue');
-  let body: any;
+  let b: any;
   try {
-    body = JSON.parse(raw);
+    b = JSON.parse(raw);
   } catch {
     badRequest('JSON illisible');
   }
-  const p = body?.player;
-  const name = typeof p?.name === 'string' ? p.name.replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 20) : '';
-  if (!name || !Object.hasOwn(LEVELS, p.level) || !Object.hasOwn(STYLES, p.style)) badRequest('joueur inconnu');
+  if (typeof b?.hand !== 'string' || !(CARDS.test(b.hand) || (HANDS as readonly string[]).includes(b.hand))) badRequest('main inconnue');
+  if (!isPercent(b.win) || !(b.need === null || isPercent(b.need)) || typeof b.raise !== 'boolean') badRequest('situation mal formée');
+  if (b.need === null && !b.raise) badRequest('aucun choix à faire');
+  return { hand: b.hand, win: b.win, need: b.need, raise: b.raise };
+}
 
-  const messages = body.messages;
-  if (!Array.isArray(messages) || messages.length > MAX_MESSAGES || messages.length % 2 === 0) badRequest('conversation mal formée');
-  messages.forEach((m: any, i: number) => {
-    if (m?.role !== (i % 2 ? 'assistant' : 'user') || typeof m.content !== 'string') badRequest('conversation mal formée');
-  });
+export function question(s: Spot) {
+  const options = s.need === null ? ['check', 'bet'] : ['fold', 'call', ...(s.raise ? ['raise'] : [])];
   return {
-    player: { name, level: p.level, style: p.style },
-    messages: messages.map((m: any) => ({ role: m.role, content: m.content })),
+    model: MODEL,
+    state: `${s.hand}. Win ${s.win}%${s.need === null ? '' : `, need ${s.need}%`}.`,
+    questions: { a: { type: 'choice', instructions: 'Best poker move?', criteria: Object.fromEntries(options.map((o) => [o, null])) } },
   };
 }
 
-function parseDecision(reply: any): Decision | null {
-  const raw = reply?.choices?.[0]?.message?.content ?? reply?.response;
-  try {
-    const d = typeof raw === 'string' ? JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) : raw;
-    if (!ACTIONS.includes(d.action)) return null;
-    return {
-      action: d.action,
-      relance_a: Number.isFinite(Number(d.relance_a)) ? Number(d.relance_a) : 0,
-      replique: typeof d.replique === 'string' ? d.replique : '',
-      raisonnement: typeof d.raisonnement === 'string' ? d.raisonnement : '',
-    };
-  } catch {
-    return null;
-  }
+function parseOdds(reply: any): Odds | null {
+  const p = reply?.answers?.a?.probabilities;
+  const get = (...keys: string[]) => keys.reduce((t, k) => t + (Number(p?.[k]) || 0), 0);
+  const odds = { fold: get('fold'), passive: get('check', 'call'), raise: get('bet', 'raise') };
+  return odds.fold + odds.passive + odds.raise > 0 ? odds : null;
 }
 
-async function decide(env: Env, player: PlayerSpec, history: Message[]): Promise<DecisionReply> {
-  const { model, effort } = LEVELS[player.level];
-  const messages = [{ role: 'system', content: systemPrompt(player) }, ...history];
-  // Majorant : aucun jeton ne couvre moins d'un caractère dans ces textes.
-  const worst = neurons(model, JSON.stringify(messages).length, MAX_TOKENS);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (!(await charge(env, worst)).ok) {
-      throw new RelayError(429, 'quota', 'Le quota gratuit du jour est épuisé. Il se recharge à minuit UTC.');
-    }
-    let actual = 0;
-    let reply: any;
-    try {
-      reply = await env.AI.run(model, {
-        messages,
-        max_tokens: MAX_TOKENS,
-        // Les modèles OpenAI attendent la forme nommée du schéma, les autres le schéma nu.
-        response_format: {
-          type: 'json_schema',
-          json_schema: model.startsWith('@cf/openai/') ? { name: 'decision', schema: DECISION_SCHEMA, strict: true } : DECISION_SCHEMA,
-        },
-        ...(effort ? { reasoning_effort: effort } : {}),
-      });
-      const u = reply?.usage;
-      actual = u ? neurons(model, u.prompt_tokens ?? 0, u.completion_tokens ?? 0) : worst;
-    } finally {
-      await charge(env, actual - worst);
-    }
-    const decision = parseDecision(reply);
-    if (decision) {
-      const { used, limit } = await charge(env, 0);
-      return { decision, quota: { used, limit } };
-    }
+async function decide(env: Env, spot: Spot): Promise<DecisionReply> {
+  const worst = MAX_TOKENS * NEURONS_PER_TOKEN;
+  if (!(await charge(env, worst)).ok) {
+    throw new RelayError(429, 'quota', 'Le quota gratuit du jour est épuisé. Il se recharge à minuit UTC.');
   }
-  throw new RelayError(502, 'reponse_invalide', "Le modèle n'a pas donné de décision exploitable.");
+  let actual = 0;
+  let reply: any;
+  let quota: Quota;
+  try {
+    reply = await env.AI.run(`@cf/cloudflare/${MODEL}`, question(spot));
+    const tokens = reply?.usage?.input_tokens;
+    actual = Number.isFinite(tokens) ? tokens * NEURONS_PER_TOKEN : worst;
+  } finally {
+    const { used, limit } = await charge(env, actual - worst);
+    quota = { used, limit };
+  }
+  const odds = parseOdds(reply);
+  if (!odds) throw new RelayError(502, 'reponse_invalide', "Le modèle n'a pas donné de décision exploitable.");
+  return { odds, quota };
 }
 
 function toRelayError(e: unknown): RelayError {
@@ -183,7 +142,7 @@ function toRelayError(e: unknown): RelayError {
   }
   if (/3040|capacity|3007|timeout|rate limit/i.test(message)) return new RelayError(503, 'surcharge', 'Le modèle est surchargé. Réessaie dans un instant.');
   if (/5028|deprecated|5007|no such model|5035/i.test(message)) {
-    return new RelayError(502, 'configuration', "Ce modèle n'est plus disponible chez Cloudflare. Choisis un autre niveau.");
+    return new RelayError(502, 'configuration', "Le modèle n'est plus disponible chez Cloudflare. Le relais doit être mis à jour.");
   }
   return new RelayError(502, 'reponse_invalide', "L'appel au modèle a échoué.");
 }
@@ -212,8 +171,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
       return Response.json({ quota: { used, limit } }, { headers });
     }
     if (route === 'POST /decision') {
-      const { player, messages } = parseBody(await request.text());
-      return Response.json(await decide(env, player, messages), { headers });
+      return Response.json(await decide(env, parseSpot(await request.text())), { headers });
     }
     throw new RelayError(404, 'requete', 'Adresse inconnue.');
   } catch (e) {

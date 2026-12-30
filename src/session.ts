@@ -1,7 +1,6 @@
 import { STYLES, LEVELS, type PlayerSpec, type Quota } from '../relay/src/roster';
-import { AiAgent, type Choice } from './ai/agent';
+import { decide, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
-import { emptyStats, summarize, type Stats, type TableInfo } from './ai/prompt';
 import { RelayFailure, type Connection } from './ai/relay';
 import { randomInt } from './engine/cards';
 import { Hand, type Action, type HandEvent } from './engine/hand';
@@ -17,7 +16,6 @@ export interface PlayerState {
   spec?: PlayerSpec;
   name: string;
   stack: number;
-  stats: Stats;
 }
 
 export interface SavedGame {
@@ -26,7 +24,6 @@ export interface SavedGame {
   players: PlayerState[];
   buttonId: string;
   handNo: number;
-  recent: string[];
 }
 
 export interface TableView {
@@ -34,7 +31,6 @@ export interface TableView {
   update(event?: HandEvent): Promise<void>;
   askHuman(): Promise<Action>;
   thinking(id: string | null): void;
-  say(id: string, text: string): void;
   /** Le modèle n'a pas répondu : faut-il réessayer, ou laisser le pilote automatique jouer ce coup ? */
   onFailure(name: string, error: Error): Promise<'retry' | 'autopilot'>;
 }
@@ -55,10 +51,10 @@ export const clearGame = () => localStorage.removeItem(SAVE_KEY);
 
 export function newGame(humanName: string, opponents: PlayerSpec[], demo: boolean): SavedGame {
   const players: PlayerState[] = [
-    { id: HUMAN, name: humanName, stack: START_STACK, stats: emptyStats() },
-    ...opponents.map((spec, i) => ({ id: `ia${i + 1}`, spec, name: spec.name, stack: START_STACK, stats: emptyStats() })),
+    { id: HUMAN, name: humanName, stack: START_STACK },
+    ...opponents.map((spec, i) => ({ id: `ia${i + 1}`, spec, name: spec.name, stack: START_STACK })),
   ];
-  return { version: 1, demo, players, buttonId: players[randomInt(players.length)].id, handNo: 0, recent: [] };
+  return { version: 1, demo, players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
 }
 
 export class Session {
@@ -68,14 +64,10 @@ export class Session {
   /** Consommation du jour, telle que rapportée par le relais. */
   quota: Quota | null = null;
   private quotaSpent = false;
-  private agents = new Map<string, AiAgent>();
   private abort = new AbortController();
 
-  constructor(readonly game: SavedGame, connection: Connection | null) {
-    if (!game.demo) {
-      if (!connection) throw new Error('Connexion à l’IA manquante.');
-      for (const p of game.players) if (p.spec) this.agents.set(p.id, new AiAgent(p.id, p.spec, connection));
-    }
+  constructor(readonly game: SavedGame, private readonly connection: Connection | null) {
+    if (!game.demo && !connection) throw new Error('Connexion à l’IA manquante.');
   }
 
   get alive(): PlayerState[] {
@@ -113,13 +105,6 @@ export class Session {
     const hand = new Hand(seated.map((p) => ({ id: p.id, stack: p.stack })), Math.max(0, button), sb, bb);
     this.hand = hand;
 
-    const info: TableInfo = {
-      handNo: game.handNo,
-      names: Object.fromEntries(game.players.map((p) => [p.id, p.name])),
-      stats: Object.fromEntries(game.players.map((p) => [p.id, p.stats])),
-      recent: [...game.recent],
-    };
-
     await view.update();
     // Peut aller jusqu'à l'abattage si les blinds mettent tout le monde à tapis.
     for (const e of [...hand.events]) await view.update(e);
@@ -132,10 +117,9 @@ export class Session {
         action = await view.askHuman();
       } else {
         view.thinking(player.id);
-        const choice = await this.choose(player, hand, info, view);
+        const choice = await this.choose(player, hand, view);
         view.thinking(null);
         action = choice.action;
-        if (choice.speech) view.say(player.id, choice.speech);
         if (choice.reason) this.reasons.push({ name: player.name, id: player.id, street, text: choice.reason });
         if (choice.quota) this.quota = choice.quota;
       }
@@ -145,23 +129,20 @@ export class Session {
     }
 
     hand.seats.forEach((s, i) => (seated[i].stack = s.stack));
-    this.record(hand, seated);
-    game.recent = [...game.recent, summarize(hand, game.handNo, info.names)].slice(-5);
     game.buttonId = this.nextButton(game.buttonId);
     if (this.result) clearGame();
     else this.save();
   }
 
-  private async choose(player: PlayerState, hand: Hand, info: TableInfo, view: TableView): Promise<Choice> {
-    const agent = this.agents.get(player.id);
-    const auto = (): Choice => ({ action: autopilot(hand, player.spec!), speech: '', reason: '' });
-    if (!agent || this.quotaSpent) {
+  private async choose(player: PlayerState, hand: Hand, view: TableView): Promise<Choice> {
+    const auto = (): Choice => ({ action: autopilot(hand, player.spec!), reason: '' });
+    if (this.game.demo || this.quotaSpent) {
       await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
       return auto();
     }
     for (;;) {
       try {
-        return await agent.decide(hand, info, this.abort.signal);
+        return await decide(hand, player.spec!, this.connection!, this.abort.signal);
       } catch (e) {
         if (this.abort.signal.aborted) return auto();
         if ((await view.onFailure(player.name, e as Error)) === 'autopilot') {
@@ -170,19 +151,6 @@ export class Session {
           return auto();
         }
       }
-    }
-  }
-
-  private record(hand: Hand, seated: PlayerState[]): void {
-    for (const p of seated) {
-      const mine = hand.events.filter((e) => e.type === 'action' && e.id === p.id);
-      const pre = mine.filter((e) => e.type === 'action' && e.street === 'preflop');
-      const did = (list: HandEvent[], a: Action['type']) => list.filter((e) => e.type === 'action' && e.action === a).length;
-      p.stats.hands++;
-      if (did(pre, 'call') + did(pre, 'raise')) p.stats.entered++;
-      if (did(pre, 'raise')) p.stats.raised++;
-      p.stats.aggressive += did(mine, 'raise');
-      p.stats.calls += did(mine, 'call');
     }
   }
 

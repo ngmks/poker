@@ -1,6 +1,6 @@
 # Relais du poker
 
-Petit Worker Cloudflare qui demande des décisions de poker aux modèles de [Workers AI](https://developers.cloudflare.com/workers-ai/). Aucune clé de modèle n'est nécessaire : le relais utilise le quota gratuit de ton compte Cloudflare.
+Petit Worker Cloudflare qui demande des décisions de poker au modèle Clef-flash de [Workers AI](https://developers.cloudflare.com/workers-ai/). Aucune clé de modèle n'est nécessaire : le relais utilise le quota gratuit de ton compte Cloudflare.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ngmks/poker/tree/main/relay)
 
