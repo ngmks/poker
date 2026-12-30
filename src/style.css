@@ -154,3 +154,7 @@ dialog .btn.primary { background: var(--coral); border-color: var(--coral); }
   .rival-top { min-height: 32px; }
   .card.small { height: 32px; }
 }
+
+.update { position: fixed; z-index: 10; inset: calc(env(safe-area-inset-top) + 4px) 8px auto; display: flex; align-items: center; gap: 6px; max-width: 544px; margin: 0 auto; padding: 4px 4px 4px 16px; border-radius: 14px; background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: 0 6px 20px rgb(8 16 52 / 0.4); }
+.update span { flex: 1; }
+.update .btn { background: var(--coral); border-color: var(--coral); }

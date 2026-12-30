@@ -25,6 +25,10 @@ PWA (GitHub Pages)  --code d'accès-->  relais (Cloudflare)  --clé API-->  API 
 
 Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter Claude » de l'application.
 
+## Mises à jour
+
+Le numéro de version est le nombre de commits : rien à incrémenter à la main. L'app lit `version.json` au démarrage, à chaque retour dans l'app et toutes les 30 minutes. Si une version plus récente est en ligne, un bandeau propose de mettre à jour ; pendant une main, il attend la fin de la main.
+
 ## Développement
 
 ```sh

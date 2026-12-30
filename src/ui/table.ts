@@ -4,6 +4,7 @@ import { cardLabel, cardName, rankLabel, suitOf, suitSymbol, type Card } from '.
 import { handName } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
 import { HUMAN, type Session, type TableView } from '../session';
+import { setPlaying } from '../update';
 import { dialog, formatChips, h } from './dom';
 
 interface SeatView {
@@ -52,6 +53,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
 
   const leave = () => {
     closed = true;
+    setPlaying(false);
     session.stop();
     quit();
   };
@@ -264,8 +266,10 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
 
   void (async () => {
     while (!closed) {
+      setPlaying(true);
       await session.playHand(view);
       if (closed) return;
+      setPlaying(false);
       await afterHand();
       if (session.result) return leave();
     }

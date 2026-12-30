@@ -4,6 +4,7 @@ import { Session, type SavedGame } from './session';
 import { connectScreen } from './ui/connect';
 import { setupScreen } from './ui/setup';
 import { tableScreen } from './ui/table';
+import { watchUpdates } from './update';
 
 const root = document.getElementById('app')!;
 const home = () => {
@@ -16,6 +17,4 @@ const play = (game: SavedGame) => {
 };
 home();
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('./sw.js');
-}
+if (import.meta.env.PROD) watchUpdates();

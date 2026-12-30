@@ -1,6 +1,12 @@
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+
+const git = (args: string) => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
+/** Augmente tout seul à chaque commit : rien à incrémenter à la main. */
+const VERSION = Number(process.env.APP_VERSION ?? git('rev-list --count HEAD'));
+const DATE = git('log -1 --format=%cd --date=format:%d/%m/%Y');
 
 /** Politique de sécurité de la page publiée : seuls les scripts de l'app s'exécutent, et le réseau se limite au https. */
 const CSP = [
@@ -27,6 +33,7 @@ function pwa(): Plugin {
           .replace("'__VERSION__'", JSON.stringify(hash.digest('hex').slice(0, 12)))
           .replace("['__FILES__']", JSON.stringify(['./', ...[...files, ...STATIC_FILES].map((f) => `./${f}`)]));
         this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: VERSION }) });
       },
     },
   };
@@ -34,5 +41,6 @@ function pwa(): Plugin {
 
 export default defineConfig({
   base: './', // fonctionne à la racine comme sous /poker/
+  define: { __APP_VERSION__: VERSION, __APP_DATE__: JSON.stringify(DATE) },
   plugins: [pwa()],
 });

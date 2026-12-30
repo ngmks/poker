@@ -1,6 +1,7 @@
 import { LEVELS, STYLES, type LevelId, type PlayerSpec, type StyleId } from '../../relay/src/roster';
 import { loadConnection } from '../ai/relay';
 import { clearGame, loadGame, newGame, type SavedGame } from '../session';
+import { versionLabel } from '../update';
 import { formatChips, h } from './dom';
 
 const PREFS_KEY = 'poker-ia.table';
@@ -96,7 +97,8 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
           : h('button', { class: 'btn primary', onclick: go.connect }, 'Connecter Claude'),
         h('div', { class: 'links' },
           h('button', { class: 'link', onclick: () => start(true) }, 'Essayer sans Claude'),
-          connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion')))));
+          connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion'))),
+      h('p', { class: 'hint' }, versionLabel)));
   };
   draw();
 }
