@@ -1,7 +1,11 @@
-export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Rattrapage : une main déjà commencée se rejoue d'un trait, sans animation ni pause. */
+let rush = false;
+export const setRush = (on: boolean) => { rush = on; };
 
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-export const calm = () => reduced.matches;
+export const wait = (ms: number) => (rush ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
+
+const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+export const calm = () => rush || !!reduced?.matches;
 
 const middle = (el: Element) => {
   const r = el.getBoundingClientRect();

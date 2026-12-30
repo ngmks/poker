@@ -2,7 +2,7 @@ import { RelayFailure } from '../ai/relay';
 import { cardLabel, type Card } from '../engine/cards';
 import { bestFive, describe, evaluate } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
-import { HUMAN, type Session, type TableView } from '../session';
+import type { Table, TableView } from '../session';
 import { setPlaying } from '../update';
 import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
@@ -42,9 +42,24 @@ interface Spot {
   last: HTMLElement;
 }
 
-export function tableScreen(root: HTMLElement, session: Session, quit: () => void): void {
-  const { game } = session;
-  const names = Object.fromEntries(game.players.map((p) => [p.id, p.name]));
+/** Après ce délai, l'organisateur peut passer le tour d'un invité. */
+const SKIP_AFTER = 30_000;
+
+export interface TableScreen {
+  /** Retire l'écran sans prévenir personne. */
+  close(): void;
+  /** Bandeau au-dessus de la table, pour l'état de la connexion. */
+  notice(text: string): void;
+  /** Marque les invités dont la connexion est coupée. */
+  away(ids: string[]): void;
+}
+
+export function tableScreen(root: HTMLElement, session: Table, quit: () => void): TableScreen {
+  const HUMAN = session.me;
+  // Dans l'ordre du jeu, à partir de soi : chacun se voit en bas de la table.
+  const first = session.players.findIndex((p) => p.id === HUMAN);
+  const players = [...session.players.slice(first), ...session.players.slice(0, first)];
+  const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
   const seats: Record<string, Seat> = {};
   const spots: Record<string, Spot> = {};
   let board: Card[] = [];
@@ -55,13 +70,16 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   let log: string[] = [];
   let closed = false;
 
-  const rivals = game.players.filter((p) => p.spec);
-  const looks = looksFor(rivals.map((p) => p.name));
+  const rivals = players.slice(1);
+  // Entre amis, tout le monde voit les mêmes visages : ils sont choisis dans l'ordre commun de la table.
+  const faces = session.solo ? rivals : session.players;
+  const chosen = looksFor(faces.map((p) => p.name));
+  const looks = rivals.map((p) => chosen[faces.findIndex((f) => f.id === p.id)]);
 
   // Décor et pièces fixes : créés une fois, puis seulement déplacés ou mis à jour, pour que tout puisse s'animer.
   const handNo = h('span', { class: 'hand-no' });
   const blinds = h('strong', {});
-  const quota = h('span', { class: 'quota', title: 'Part du quota gratuit utilisée aujourd’hui' });
+  const quota = h('span', { class: 'quota', title: session.solo ? 'Part du quota gratuit utilisée aujourd’hui' : 'Code de la table' });
   const light = h('div', { class: 'light', 'aria-hidden': 'true' });
   const deck = h('span', { class: 'deck', 'aria-hidden': 'true' });
   const slots = h('div', { class: 'cards' });
@@ -74,7 +92,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   const stage = h('div', { class: 'stage' }, h('div', { class: 'rail' }, felt), deck,
     h('section', { class: 'board', 'aria-label': 'Tableau' }, slots), potEl);
 
-  for (const p of game.players) {
+  for (const p of players) {
     const rival = rivals.indexOf(p);
     const place = rival < 0 ? 'me' : PLACES[rivals.length][rival];
     const hole = h('span', { class: 'hole' });
@@ -114,19 +132,27 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   document.documentElement.classList.add('frozen');
   document.addEventListener('touchmove', freeze, { passive: false });
 
-  const leave = () => {
+  let skipTimer: ReturnType<typeof setTimeout> | undefined;
+  const close = () => {
+    if (closed) return;
     closed = true;
+    clearTimeout(skipTimer);
     document.documentElement.classList.remove('frozen');
     document.removeEventListener('touchmove', freeze);
     setPlaying(false);
     session.stop();
+  };
+  const leave = () => {
+    close();
     quit();
   };
   const askLeave = async () => {
-    const answer = await dialog('Quitter la table ?', [h('p', {}, 'La main en cours sera annulée. Tu pourras reprendre la partie au début de cette main.')],
+    const answer = await dialog('Quitter la table ?', [h('p', {}, session.leaveText)],
       [{ label: 'Rester', value: 'no' }, { label: 'Quitter', value: 'yes', primary: true }]);
-    if (answer === 'yes') leave();
+    if (answer === 'yes' && !closed) leave();
   };
+
+  const banner = h('p', { class: 'notice', role: 'status' });
 
   idle();
   root.replaceChildren(h('main', { class: 'table' },
@@ -134,7 +160,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
       h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota,
       h('button', { class: 'icon help', 'aria-label': 'Ordre des combinaisons', onclick: () => void helpDialog() }, '?')),
-    stage, controls));
+    stage, controls, banner));
 
   const who = (id: string, you: string, they: string) => (id === HUMAN ? `Tu ${you}` : `${names[id]} ${they}`);
 
@@ -244,7 +270,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
 
   const reset = () => {
     for (const id of Object.keys(seats)) delete seats[id];
-    for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, gain: 0, folded: false, last: '', cards: [] };
+    for (const p of session.players) if (p.stack > 0) seats[p.id] = { stack: p.stack, bet: 0, gain: 0, folded: false, last: '', cards: [] };
     board = [];
     boardEls = [];
     wins = [];
@@ -253,7 +279,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     pot = 0;
     stage.classList.remove('showdown');
     slots.replaceChildren(...Array.from({ length: 5 }, () => h('span', { class: 'slot' })));
-    for (const p of game.players) {
+    for (const p of players) {
       spots[p.id].hole.replaceChildren();
       spots[p.id].seat.classList.remove('winner', 'shown', 'thinking');
       render(p.id);
@@ -262,7 +288,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     const button = hand.seats[hand.button].id;
     dealer.className = `dealer at-${spots[button].place}`;
     dealer.setAttribute('aria-label', `Bouton : ${names[button]}`);
-    handNo.textContent = `Main ${game.handNo}`;
+    handNo.textContent = `Main ${session.handNo}`;
     blinds.textContent = `${hand.smallBlind}/${hand.bigBlind}`;
     renderQuota();
     renderPot();
@@ -273,7 +299,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   };
 
   const renderQuota = () => {
-    quota.textContent = game.demo ? 'Sans IA' : session.quota ? `Quota ${Math.ceil((100 * session.quota.used) / session.quota.limit)} %` : '';
+    quota.textContent = session.label;
   };
 
   const apply = async (e: HandEvent): Promise<void> => {
@@ -394,18 +420,34 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
       reset();
       await wait(calm() ? 0 : 350); // le bouton rejoint sa place
     },
-    askHuman: () => new Promise<Action>((resolve) => {
+    askHuman: (signal) => new Promise<Action | null>((resolve) => {
       if (closed) return;
-      lightOn(HUMAN);
-      showActions((a) => {
+      const end = (a: Action | null) => {
+        signal?.removeEventListener('abort', cancel);
+        if (closed) return;
         idle();
         say('');
         lightOn(null);
         resolve(a);
-      });
+      };
+      const cancel = () => end(null);
+      signal?.addEventListener('abort', cancel);
+      lightOn(HUMAN);
+      showActions(end);
     }),
-    thinking(id) {
+    away(ids) {
       if (closed) return;
+      for (const [id, v] of Object.entries(spots)) v.seat.classList.toggle('away', ids.includes(id));
+    },
+    thinking(id, skip) {
+      if (closed) return;
+      clearTimeout(skipTimer);
+      if (skip) {
+        skipTimer = setTimeout(() => controls.append(h('button', {
+          class: 'link skip', onclick: (e: Event) => { (e.target as HTMLButtonElement).remove(); skip(); },
+        }, `Passer le tour de ${names[id!]}`)), SKIP_AFTER);
+      }
+      controls.querySelector('.skip')?.remove();
       for (const [other, v] of Object.entries(spots)) v.seat.classList.toggle('thinking', other === id);
       renderQuota();
       if (id) lightOn(id);
@@ -456,9 +498,16 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     controls.replaceChildren(pad);
   }
 
+  /** `last` : le seul joueur qui a encore des jetons. */
+  const outcome = () => {
+    const alive = session.players.filter((p) => p.stack > 0);
+    const last = alive.length === 1 ? alive[0].id : null;
+    return { last, won: last === HUMAN, lost: !!seats[HUMAN] && !alive.some((p) => p.id === HUMAN) };
+  };
+
   /** Explique la fin de main : qui gagne, avec quelles cartes, et contre quoi. */
   const verdict = (): HTMLElement => {
-    const { result } = session;
+    const { won, lost, last } = outcome();
     const score = (id: string) => evaluate(cardsOf(id));
     const list = (ids: string[]) => new Intl.ListFormat('fr').format(ids.map((id) => (id === HUMAN ? 'toi' : names[id])));
     const amountOf = (id: string) => wins.find((w) => w.id === id)?.amount ?? 0;
@@ -467,7 +516,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     const [first] = sorted;
     const best = sorted.filter((w) => w === first || score(w.id) === score(first.id));
     const rest = sorted.filter((w) => !best.includes(w));
-    const end = result === 'won' ? ' et la partie !' : result === 'lost' ? ', tu es éliminé' : '';
+    const end = lost ? ', tu es éliminé' : won || last === first.id ? ' et la partie !' : '';
 
     let headline: string;
     if (rest.length) {
@@ -518,12 +567,18 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   };
 
   const afterHand = () => new Promise<void>((next) => {
-    const { result } = session;
-    if (result === 'won') celebrate();
-    controls.replaceChildren(
-      verdict(),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn raise', onclick: () => { idle(); next(); } }, result ? 'Nouvelle partie' : 'Main suivante')));
+    if (outcome().won) celebrate();
+    const go = () => {
+      idle();
+      next();
+    };
+    if (session.waitNext) {
+      controls.replaceChildren(verdict(), h('p', { class: 'why' }, `${session.host} lance ${session.over ? 'la revanche' : 'la main suivante'}…`));
+      void session.waitNext().then(() => { if (!closed) go(); });
+      return;
+    }
+    const label = !session.over ? 'Main suivante' : session.solo ? 'Nouvelle partie' : 'Revanche';
+    controls.replaceChildren(verdict(), h('div', { class: 'actions' }, h('button', { class: 'btn raise', onclick: go }, label)));
   });
 
   void (async () => {
@@ -533,7 +588,11 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
       if (closed) return;
       setPlaying(false);
       await afterHand();
-      if (session.result) return leave();
+      if (!session.over) continue;
+      if (session.solo) return leave();
+      session.rematch?.();
     }
   })();
+
+  return { close, away: (ids) => view.away(ids), notice: (text) => { banner.textContent = text; } };
 }
