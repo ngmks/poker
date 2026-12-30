@@ -1,6 +1,7 @@
 import { STYLES, LEVELS, type LevelId, type PlayerSpec, type Quota, type StyleId } from '../relay/src/roster';
 import { decide, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
+import { observe, type HabitBook } from './ai/habits';
 import { RelayFailure, type Connection } from './ai/relay';
 import { randomInt } from './engine/cards';
 import { Hand, type Action, type HandEvent } from './engine/hand';
@@ -24,6 +25,8 @@ export interface SavedGame {
   players: PlayerState[];
   buttonId: string;
   handNo: number;
+  /** Ce que la table a vu de chacun ; absent des parties enregistrées par une ancienne version. */
+  habits?: HabitBook;
 }
 
 export interface TableView {
@@ -133,6 +136,7 @@ export class Session {
     }
 
     hand.seats.forEach((s, i) => (seated[i].stack = s.stack));
+    game.habits = observe(game.habits ?? {}, hand);
     game.buttonId = this.nextButton(game.buttonId);
     if (this.result) clearGame();
     else this.save();
@@ -146,7 +150,8 @@ export class Session {
     }
     for (;;) {
       try {
-        return await decide(hand, player.spec!, this.connection!, this.abort.signal);
+        const watched = hand.live.some((s) => s.id === HUMAN);
+        return await decide(hand, player.spec!, this.connection!, this.abort.signal, this.game.habits, watched);
       } catch (e) {
         if (this.abort.signal.aborted) return auto();
         if ((await view.onFailure(player.name, e as Error)) === 'autopilot') {

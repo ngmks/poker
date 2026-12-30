@@ -1,8 +1,11 @@
-import { HANDS, LEVELS, STYLES, type Odds, type PlayerSpec, type Quota, type Spot } from '../../relay/src/roster';
-import { cardCode } from '../engine/cards';
+import {
+  HANDS, LEVELS, STYLES, type Dilemma, type Note, type Odds, type PlayerSpec, type Quota, type Spot, type Step, type Verdict,
+} from '../../relay/src/roster';
+import { cardCode, rankOf, suitOf, type Card } from '../engine/cards';
 import { categoryOf, equity, evaluate } from '../engine/evaluate';
 import type { Action, Hand } from '../engine/hand';
-import { requestDecision, type Connection } from './relay';
+import { improvesBoard, type HabitBook } from './habits';
+import { requestDecision, requestVerdict, type Connection } from './relay';
 
 export interface Choice {
   action: Action;
@@ -56,9 +59,114 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
   return { type: legal.canCheck ? 'check' : 'call' };
 }
 
-export async function decide(hand: Hand, spec: PlayerSpec, connection: Connection, signal: AbortSignal): Promise<Choice> {
+/** Au-delà, le modèle rapide joue à la place : personne n'attend plus longtemps à une vraie table. */
+const PATIENCE = 12_000;
+/** Une main qui bat autant de mains au hasard ne se couche pas, quoi qu'ait lu le modèle. */
+const UNFOLDABLE = 0.95;
+
+/** Un coup mérite réflexion s'il est serré, s'il coûte cher ou si le pot est déjà gros. */
+export function matters(hand: Hand, spot: Spot): boolean {
+  const { callAmount } = hand.legal();
+  const seat = hand.seats[hand.toAct!];
+  if (spot.need === null) return hand.board.length > 0 && hand.pot >= 4 * hand.bigBlind;
+  const dear = callAmount >= seat.stack / 4;
+  if (spot.win <= spot.need - (dear ? 15 : 5)) return false;
+  return hand.board.length > 0 || callAmount > hand.bigBlind;
+}
+
+/** Qualité de la paire et tirages, d'après les seules cartes du joueur et le tableau. */
+export function notesOn(cards: readonly Card[], board: readonly Card[]): Note[] {
+  const notes: Note[] = [];
+  if (board.length < 3) return notes;
+  const all = [...cards, ...board];
+  const own = categoryOf(evaluate(all));
+  if (own === 1 && improvesBoard(cards, board)) {
+    const ranks = [...new Set(board.map(rankOf))].sort((a, b) => b - a);
+    const pair = cards.map(rankOf).find((r, i, a) => ranks.includes(r) || a.indexOf(r) !== i)!;
+    if (pair > ranks[0]) notes.push('overpair');
+    else if (pair === ranks[0]) notes.push('top pair');
+    else notes.push(pair <= ranks.at(-1)! ? 'bottom pair' : 'middle pair');
+  }
+  if (board.length < 5) {
+    const suited = (cs: readonly Card[], s: number) => cs.filter((c) => suitOf(c) === s).length;
+    if (own < 5 && cards.some((c) => suited(all, suitOf(c)) === 4)) notes.push('flush draw');
+    // Quatre rangs sur cinq d'une quinte, dont un au moins vient du joueur.
+    const has = (cs: readonly Card[]) => new Set(cs.flatMap((c) => (rankOf(c) === 12 ? [12, -1] : [rankOf(c)])));
+    const [every, shared] = [has(all), has(board)];
+    const gaps = (set: Set<number>, low: number) => [0, 1, 2, 3, 4].map((k) => low + k).filter((r) => !set.has(r));
+    const lows = Array.from({ length: 10 }, (_, k) => k - 1).filter((low) => gaps(every, low).length === 1 && gaps(shared, low).length > 1);
+    const wanted = new Set(lows.map((low) => gaps(every, low)[0]));
+    if (own < 4 && wanted.size) notes.push(wanted.size > 1 ? 'straight draw' : 'gutshot');
+  }
+  return notes;
+}
+
+/** Tout ce que le joueur sait : ses cartes, ce que la table a vu, et les habitudes des autres (sauf s'il débute). */
+export function readDilemma(hand: Hand, spec: PlayerSpec, spot: Spot, book: HabitBook): Dilemma {
+  const me = hand.toAct!;
+  const seat = hand.seats[me];
+  const { callAmount, raise } = hand.legal();
+  const seatOf = (id: string) => hand.seats.findIndex((s) => s.id === id);
+  const steps = hand.events.flatMap((e): Step[] => {
+    if (e.type === 'street') return e.street === 'preflop' ? [] : [e.street];
+    if (e.type !== 'action') return [];
+    return [[seatOf(e.id), e.action === 'raise' && e.opening ? 'bet' : e.action, e.to, e.allIn]];
+  });
+  return {
+    level: spec.level, style: spec.style, blinds: [hand.smallBlind, hand.bigBlind],
+    cards: seat.cards.map(cardCode).join(' '), board: hand.board.map(cardCode).join(' '),
+    made: hand.board.length ? spot.hand : null,
+    own: hand.board.length > 0 && improvesBoard(seat.cards, hand.board),
+    notes: notesOn(seat.cards, hand.board),
+    stack: seat.stack, pot: hand.pot, call: callAmount, raise: raise && [raise.min, raise.max], win: spot.win, me,
+    steps: steps.slice(-80),
+    rivals: hand.live.filter((s) => s !== seat).map((s) => ({
+      seat: seatOf(s.id), stack: s.stack, habits: spec.level === 'debutant' ? null : book[s.id] ?? null,
+    })),
+  };
+}
+
+/** Ramène la décision du modèle à un coup permis et sensé. */
+export function settle(hand: Hand, verdict: Verdict): Action {
+  const legal = hand.legal();
+  const passive: Action = { type: legal.canCheck ? 'check' : 'call' };
+  if (verdict.move === 'fold') {
+    const keep = legal.canCheck || (hand.board.length > 0 && equity(hand.seats[hand.toAct!].cards, hand.board, hand.live.length - 1) >= UNFOLDABLE);
+    return keep ? passive : { type: 'fold' };
+  }
+  if (verdict.move === 'passive' || !legal.raise) return passive;
+  const to = verdict.to ?? Math.round(hand.currentBet + 0.6 * (hand.pot + legal.callAmount));
+  return { type: 'raise', to: Math.min(legal.raise.max, Math.max(legal.raise.min, to)) };
+}
+
+/** Renvoie null si le modèle qui raisonne n'est pas disponible à temps : le modèle rapide prend le relais. */
+async function reflect(hand: Hand, dilemma: Dilemma, connection: Connection, signal: AbortSignal): Promise<Choice | null> {
+  const timer = new AbortController();
+  const stop = () => timer.abort();
+  const alarm = setTimeout(stop, PATIENCE);
+  signal.addEventListener('abort', stop);
+  try {
+    const { verdict, quota } = await requestVerdict(connection, dilemma, timer.signal);
+    return { action: settle(hand, verdict), quota };
+  } catch (e) {
+    if (signal.aborted) throw e;
+    return null;
+  } finally {
+    clearTimeout(alarm);
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+/** `watched` : le joueur humain est encore dans la main, donc les coups importants méritent un raisonnement. */
+export async function decide(
+  hand: Hand, spec: PlayerSpec, connection: Connection, signal: AbortSignal, book: HabitBook = {}, watched = true,
+): Promise<Choice> {
   const spot = readSpot(hand, spec);
   if (spot.need === null && !spot.raise) return { action: { type: 'check' } };
+  if (watched && matters(hand, spot)) {
+    const choice = await reflect(hand, readDilemma(hand, spec, spot, book), connection, signal);
+    if (choice) return choice;
+  }
   const { odds, quota } = await requestDecision(connection, spot, signal);
   return { action: pickAction(hand, spec, odds), quota };
 }

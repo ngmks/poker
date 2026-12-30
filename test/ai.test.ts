@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS, STYLES, type LevelId, type PlayerSpec, type StyleId } from '../relay/src/roster';
-import { decide, pickAction, readSpot } from '../src/ai/agent';
+import { parseDilemma } from '../relay/src/think';
+import { decide, notesOn, pickAction, readSpot, settle } from '../src/ai/agent';
 import { autopilot } from '../src/ai/autopilot';
+import { improvesBoard, observe, type HabitBook } from '../src/ai/habits';
 import { normalizeUrl } from '../src/ai/relay';
 import { cardCode, parseCards } from '../src/engine/cards';
 import { Hand } from '../src/engine/hand';
@@ -13,28 +15,92 @@ const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('adversaires IA', () => {
-  it("n'envoient que leurs propres cartes, en une ligne, et jouent toujours légalement", async () => {
-    let body: any;
-    vi.stubGlobal('fetch', async (_u: string, init: any) => {
-      body = JSON.parse(init.body);
-      return Response.json({ odds: { fold: 0.2, passive: 0.4, raise: 0.4 }, quota: { used: 1, limit: 9000 } });
+  it("n'envoient que leurs propres cartes, dans un format que le relais accepte, et jouent toujours légalement", async () => {
+    const bodies: { path: string; body: any }[] = [];
+    const verdicts = [{ move: 'fold', to: null }, { move: 'passive', to: null }, { move: 'raise', to: 1 }, { move: 'raise', to: 99999 }, { move: 'raise', to: null }];
+    vi.stubGlobal('fetch', async (u: string, init: any) => {
+      const path = new URL(u).pathname;
+      bodies.push({ path, body: init.body });
+      const quota = { used: 1, limit: 9000 };
+      if (path === '/reflexion') return Response.json({ verdict: verdicts[bodies.length % 5], quota });
+      return Response.json({ odds: { fold: 0.2, passive: 0.4, raise: 0.4 }, quota });
     });
     const levels = Object.keys(LEVELS) as LevelId[];
     const styles = Object.keys(STYLES) as StyleId[];
+    let book: HabitBook = {};
+    let thought = 0;
     for (let k = 0; k < 48; k++) {
       const hand = newHand();
       while (!hand.finished) {
         const { cards } = hand.seats[hand.toAct!];
-        body = null;
-        const { action } = await decide(hand, spec(levels[k % 4], styles[k % 6]), { url: 'https://relais.test', code: 'k' }, signal);
-        if (body) {
-          expect(Object.keys(body)).toEqual(['hand', 'win', 'need', 'raise']);
-          if (!hand.board.length) expect(body.hand).toBe(cards.map(cardCode).join(' '));
+        const others = hand.seats.filter((s) => s.cards !== cards).flatMap((s) => s.cards.map(cardCode));
+        bodies.length = 0;
+        const { action } = await decide(hand, spec(levels[k % 4], styles[k % 6]), { url: 'https://relais.test', code: 'k' }, signal, book);
+        expect(bodies.length).toBeLessThanOrEqual(1);
+        for (const { path, body } of bodies) {
+          for (const c of others) expect(body).not.toMatch(new RegExp(`[" ]${c}[" ]`));
+          if (path === '/decision') expect(Object.keys(JSON.parse(body))).toEqual(['hand', 'win', 'need', 'raise']);
+          else {
+            thought++;
+            expect(body.length).toBeLessThan(3000);
+            const d = parseDilemma(body)!;
+            expect(d).toMatchObject({ cards: cards.map(cardCode).join(' '), me: hand.toAct });
+            if (d.level === 'debutant') expect(d.rivals.every((r) => r.habits === null)).toBe(true);
+          }
         }
         hand.act(action);
       }
       expect(hand.seats.reduce((t, s) => t + s.stack, 0)).toBe(3000);
+      book = observe(book, hand);
     }
+    expect(thought).toBeGreaterThan(20);
+    expect(book.a.hands).toBe(48);
+  });
+  it('gardent le modèle rapide quand personne ne regarde, ou quand le raisonnement échoue', async () => {
+    const paths: string[] = [];
+    vi.stubGlobal('fetch', async (u: string) => {
+      paths.push(new URL(u).pathname);
+      if (paths.at(-1) === '/reflexion') return Response.json({ error: { code: 'quota', message: '' } }, { status: 429 });
+      return Response.json({ odds: { fold: 0, passive: 1, raise: 0 }, quota: { used: 1, limit: 9000 } });
+    });
+    const play = async (watched: boolean) => {
+      const hand = newHand();
+      hand.act({ type: 'raise', to: 60 });
+      hand.seats[hand.toAct!].cards = parseCards('Ah As');
+      paths.length = 0;
+      expect((await decide(hand, spec('expert', 'equilibre'), { url: 'https://relais.test', code: 'k' }, signal, {}, watched)).action.type).toBe('call');
+      return [...paths];
+    };
+    expect(await play(false)).toEqual(['/decision']);
+    expect(await play(true)).toEqual(['/reflexion', '/decision']);
+  });
+  it('ne se couchent ni gratuitement ni avec une main imbattable', () => {
+    const river = (cards: string, bet: boolean) => {
+      const hand = new Hand(['a', 'b'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
+      hand.act({ type: 'call' });
+      while (hand.street !== 'river') hand.act({ type: 'check' });
+      hand.board.splice(0, 5, ...parseCards('Qh 7h 2h 9c 3d'));
+      hand.act(bet ? { type: 'raise', to: 40 } : { type: 'check' });
+      hand.seats[hand.toAct!].cards = parseCards(cards);
+      return hand;
+    };
+    const fold = { move: 'fold', to: null } as const;
+    expect(settle(river('5c 4c', false), fold).type).toBe('check');
+    expect(settle(river('5c 4c', true), fold).type).toBe('fold');
+    expect(settle(river('Ah Kh', true), fold).type).toBe('call');
+  });
+  it('savent si leur main est à eux ou sur le tableau', () => {
+    const note = (cards: string, board: string) => notesOn(parseCards(cards), parseCards(board));
+    expect(improvesBoard(parseCards('Kd 8s'), parseCards('Td 3d Tc 4c 7h'))).toBe(false);
+    expect(improvesBoard(parseCards('Ah 2c'), parseCards('Kh 9h 7h 4h 3h'))).toBe(true);
+    expect(note('Kd 8s', 'Td 3d Tc 4c 7h')).toEqual([]);
+    expect(note('Kc Td', 'Kh Jh 8s 3c 2d')).toEqual(['top pair']);
+    expect(note('Tc Ts', '9c 2d 6s')).toEqual(['overpair']);
+    expect(note('3d 8s', 'As 3s Qc')).toEqual(['bottom pair']);
+    expect(note('Ah 5h', 'Kh 9h 4c 2s')).toEqual(['flush draw', 'gutshot']);
+    expect(note('5s 7s', 'Ah 6h 9s')).toEqual(['gutshot']);
+    expect(note('9s 7s', 'Ah 6h 8s')).toEqual(['straight draw']);
+    expect(note('Kc 2d', '5s 6h 7s 8d')).toEqual([]);
   });
   it('voient leur style changer leurs coups à probabilités égales', () => {
     const count = (style: StyleId, type: string) => {
@@ -81,4 +147,20 @@ it('niveaux et styles sont tirés au sort à chaque partie, avec ou sans IA', ()
     expect(new Set(drawn.map((s) => s.level)).size).toBe(4);
     expect(new Set(drawn.map((s) => s.style)).size).toBe(6);
   }
+});
+
+it('le carnet retient les bluffs montrés à la river', () => {
+  const hand = new Hand(['a', 'b'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
+  hand.seats[0].cards = parseCards('6s 5s');
+  hand.seats[1].cards = parseCards('Kc Td');
+  hand.act({ type: 'raise', to: 60 });
+  hand.act({ type: 'call' });
+  while (hand.street !== 'river') hand.act({ type: 'check' });
+  hand.board.splice(0, 5, ...parseCards('Kh 7c 8d 2c Qd'));
+  hand.act({ type: 'check' });
+  hand.act({ type: 'raise', to: 100 });
+  hand.act({ type: 'call' });
+  const book = observe({}, hand);
+  expect(book.a).toEqual({ hands: 1, played: 1, raised: 1, faced: 0, folded: 0, shown: 1, bluffs: 1 });
+  expect(book.b).toEqual({ hands: 1, played: 1, raised: 0, faced: 1, folded: 0, shown: 0, bluffs: 0 });
 });

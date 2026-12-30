@@ -1,4 +1,4 @@
-import type { DecisionReply, ErrorCode, Quota, Spot } from '../../relay/src/roster';
+import type { DecisionReply, Dilemma, ErrorCode, Quota, Spot, VerdictReply } from '../../relay/src/roster';
 
 export interface Connection {
   url: string;
@@ -65,10 +65,8 @@ async function send<T>(c: Connection, path: string, init: RequestInit): Promise<
 
 export const checkConnection = (c: Connection) => send<{ quota: Quota }>(c, '/etat', {});
 
-export const requestDecision = (c: Connection, spot: Spot, signal: AbortSignal) =>
-  send<DecisionReply>(c, '/decision', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(spot),
-    signal,
-  });
+const post = <T>(c: Connection, path: string, body: unknown, signal: AbortSignal) =>
+  send<T>(c, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+
+export const requestDecision = (c: Connection, spot: Spot, signal: AbortSignal) => post<DecisionReply>(c, '/decision', spot, signal);
+export const requestVerdict = (c: Connection, dilemma: Dilemma, signal: AbortSignal) => post<VerdictReply>(c, '/reflexion', dilemma, signal);
