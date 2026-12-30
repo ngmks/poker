@@ -76,23 +76,28 @@ input::placeholder { color: #93a4e4; }
 .topbar .icon { margin-left: -8px; color: var(--text); }
 .cost { margin-left: auto; }
 .rivals { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.rival { flex: 0 1 calc((100% - 16px) / 3); min-width: 0; display: grid; align-content: start; gap: 1px; padding: 8px; border: 2px solid transparent; border-radius: 14px; background: var(--deep); font-size: 13px; }
-.rival > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rival { flex: 0 1 calc((100% - 16px) / 3); min-width: 0; display: grid; grid-template-rows: 1fr auto; gap: 3px; font-size: 13px; }
+.tile { min-width: 0; display: grid; align-content: start; gap: 1px; padding: 8px; border: 2px solid transparent; border-radius: 14px; background: var(--deep); }
+.tile > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rival-top { display: flex; align-items: center; justify-content: space-between; min-height: 38px; }
 .rival strong { font-size: 15px; }
-.rival.thinking { border-color: var(--who); }
+.rival.thinking .tile { border-color: var(--who); }
 .rival.thinking .avatar { animation: pulse 1.2s ease-in-out infinite; }
-.rival.winner, .me.winner { border-color: var(--coral); }
-.rival.folded > *, .rival.out > *, .me.folded .cards { opacity: 0.55; }
+.rival.winner .tile, .me.winner { border-color: var(--coral); }
+.rival.folded .tile > *, .rival.out .tile > *, .me.folded .cards { opacity: 0.55; }
 .rival .traits { color: var(--soft); font-size: 12px; line-height: 1.3; white-space: normal; }
 .stack { font: 700 16px/1.3 var(--display); font-variant-numeric: tabular-nums; }
-.last { min-height: 1.45em; color: var(--soft); }
+.front { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 24px; font-size: 13px; white-space: nowrap; }
+.last { overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.bet { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font: 800 15px/1 var(--display); font-variant-numeric: tabular-nums; }
+.bet::before { content: ''; width: 16px; height: 16px; border: 3px dashed var(--paper); border-radius: 50%; background: var(--coral); }
 .dealer { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; border-radius: 50%; background: var(--paper); color: var(--ink); font-size: 11px; font-weight: 800; vertical-align: 1px; }
 .hole { display: flex; gap: 3px; }
 .speech { align-self: center; text-align: center; text-wrap: balance; }
 .board { align-self: center; display: grid; gap: 12px; justify-items: center; }
 .cards { display: flex; gap: 6px; }
-.pot { font-variant-numeric: tabular-nums; color: var(--soft); }
+.total { display: block; min-height: 1.45em; font-size: 14px; text-align: center; }
+.pot { text-align: center; font-variant-numeric: tabular-nums; color: var(--soft); }
 .pot strong { color: var(--text); font: 800 22px/1 var(--display); }
 
 .card, .slot { display: inline-grid; width: 56px; height: 80px; border-radius: 9px; }
@@ -106,8 +111,10 @@ input::placeholder { color: #93a4e4; }
 .small .suit { font-size: 13px; }
 .card.back { background: repeating-linear-gradient(45deg, var(--coral) 0 4px, #e9603f 4px 8px); border: 2px solid var(--paper); }
 
-.me { display: flex; align-items: center; gap: 14px; padding: 8px; border: 2px solid transparent; border-radius: 14px; }
+.me { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px; border: 2px solid transparent; border-radius: 14px; }
 .me .card { width: 64px; height: 90px; }
+.me .front { flex-basis: 100%; font-size: 15px; }
+.me .bet { font-size: 18px; }
 .me-info { display: grid; }
 .me-info .stack { font-size: 24px; }
 .made { font-weight: 650; }
@@ -133,12 +140,17 @@ dialog .btn.primary { background: var(--coral); border-color: var(--coral); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @media (max-width: 385px) {
   .rival .avatar { width: 30px; height: 30px; font-size: 15px; }
-  .rival { padding: 7px; }
+  .tile { padding: 7px; }
 }
 @media (max-height: 700px) {
   .table { gap: 4px; }
-  .rival { padding-block: 4px; }
+  .tile { padding-block: 4px; }
+  .board { gap: 6px; }
   .rival .traits { display: none; }
-  .card, .slot { width: 48px; height: 68px; }
-  .me .card { width: 52px; height: 74px; }
+  .card, .slot { width: 46px; height: 58px; }
+  .me .card { width: 48px; height: 60px; }
+  .rank { font-size: 23px; }
+  .suit { font-size: 20px; }
+  .rival-top { min-height: 32px; }
+  .card.small { height: 32px; }
 }
