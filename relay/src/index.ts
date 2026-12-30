@@ -1,4 +1,5 @@
-import { HANDS, type DecisionReply, type ErrorCode, type Odds, type Quota, type Spot } from './roster';
+import { HANDS, type DecisionReply, type ErrorCode, type Odds, type Quota, type Spot, type VerdictReply } from './roster';
+import { parseDilemma, parseVerdict, prompt } from './think';
 
 interface Stub {
   fetch(url: string, init?: RequestInit): Promise<Response>;
@@ -23,6 +24,19 @@ const MODEL = 'clef-flash';
 const NEURONS_PER_TOKEN = 3455 / 1e6;
 /** Réservé avant chaque appel ; une décision réelle fait environ 135 jetons, dont 113 incompressibles. */
 const MAX_TOKENS = 300;
+
+/**
+ * Coups importants : Gemma 4 écrit un court raisonnement avant de jouer. Sa réflexion intégrée est coupée,
+ * elle coûte sept fois plus pour les mêmes coups (essais du 30/12/2026). Tarifs : même page que ci-dessus.
+ */
+const THINKER = '@cf/google/gemma-4-26b-a4b-it';
+const THINKER_IN = 9091 / 1e6;
+const THINKER_OUT = 27273 / 1e6;
+const THINKER_MAX_IN = 1200;
+const THINKER_MAX_OUT = 220;
+const MAX_DILEMMA_CHARS = 3000;
+/** Au-delà de cette part du plafond, on ne raisonne plus : le reste suffit au modèle de décision. */
+const THINKER_SHARE = 0.9;
 
 class RelayError extends Error {
   constructor(readonly status: number, readonly code: ErrorCode, message: string) {
@@ -49,10 +63,10 @@ export class DailyQuota {
   }
 }
 
-async function charge(env: Env, delta: number): Promise<Quota & { ok: boolean }> {
+async function charge(env: Env, delta: number, share = 1): Promise<Quota & { ok: boolean }> {
   const limit = Number(env.DAILY_NEURONS);
   if (!(limit > 0)) throw new RelayError(500, 'configuration', 'DAILY_NEURONS manque dans la configuration du relais.');
-  const res = await env.QUOTA.get(env.QUOTA.idFromName('jour')).fetch('https://quota/', { method: 'POST', body: JSON.stringify({ delta, limit }) });
+  const res = await env.QUOTA.get(env.QUOTA.idFromName('jour')).fetch('https://quota/', { method: 'POST', body: JSON.stringify({ delta, limit: limit * share }) });
   const { ok, used } = (await res.json()) as { ok: boolean; used: number };
   return { ok, used: Math.round(used), limit };
 }
@@ -112,25 +126,42 @@ function parseOdds(reply: any): Odds | null {
   return odds.fold + odds.passive + odds.raise > 0 ? odds : null;
 }
 
-async function decide(env: Env, spot: Spot): Promise<DecisionReply> {
-  const worst = MAX_TOKENS * NEURONS_PER_TOKEN;
-  if (!(await charge(env, worst)).ok) {
+/** Réserve le coût maximal, appelle le modèle, puis ne compte que la consommation réelle. */
+async function metered(env: Env, worst: number, share: number, run: () => Promise<any>, cost: (usage: any) => number): Promise<{ reply: any; quota: Quota }> {
+  if (!(await charge(env, worst, share)).ok) {
     throw new RelayError(429, 'quota', 'Le quota gratuit du jour est épuisé. Il se recharge à minuit UTC.');
   }
   let actual = 0;
   let reply: any;
   let quota: Quota;
   try {
-    reply = await env.AI.run(`@cf/cloudflare/${MODEL}`, question(spot));
-    const tokens = reply?.usage?.input_tokens;
-    actual = Number.isFinite(tokens) ? tokens * NEURONS_PER_TOKEN : worst;
+    reply = await run();
+    const spent = cost(reply?.usage);
+    actual = Number.isFinite(spent) ? spent : worst;
   } finally {
     const { used, limit } = await charge(env, actual - worst);
     quota = { used, limit };
   }
+  return { reply, quota };
+}
+
+async function decide(env: Env, spot: Spot): Promise<DecisionReply> {
+  const { reply, quota } = await metered(env, MAX_TOKENS * NEURONS_PER_TOKEN, 1,
+    () => env.AI.run(`@cf/cloudflare/${MODEL}`, question(spot)), (u) => u?.input_tokens * NEURONS_PER_TOKEN);
   const odds = parseOdds(reply);
   if (!odds) throw new RelayError(502, 'reponse_invalide', "Le modèle n'a pas donné de décision exploitable.");
   return { odds, quota };
+}
+
+async function think(env: Env, raw: string): Promise<VerdictReply> {
+  if (raw.length > MAX_DILEMMA_CHARS) badRequest('trop longue');
+  const dilemma = parseDilemma(raw) ?? badRequest('situation mal formée');
+  const { reply, quota } = await metered(env, THINKER_MAX_IN * THINKER_IN + THINKER_MAX_OUT * THINKER_OUT, THINKER_SHARE,
+    () => env.AI.run(THINKER, { messages: prompt(dilemma), chat_template_kwargs: { enable_thinking: false }, max_tokens: THINKER_MAX_OUT }),
+    (u) => u?.prompt_tokens * THINKER_IN + u?.completion_tokens * THINKER_OUT);
+  const verdict = parseVerdict(reply?.choices?.[0]?.message?.content, dilemma);
+  if (!verdict) throw new RelayError(502, 'reponse_invalide', "Le modèle n'a pas donné de décision exploitable.");
+  return { verdict, quota };
 }
 
 function toRelayError(e: unknown): RelayError {
@@ -172,6 +203,9 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (route === 'POST /decision') {
       return Response.json(await decide(env, parseSpot(await request.text())), { headers });
+    }
+    if (route === 'POST /reflexion') {
+      return Response.json(await think(env, await request.text()), { headers });
     }
     throw new RelayError(404, 'requete', 'Adresse inconnue.');
   } catch (e) {

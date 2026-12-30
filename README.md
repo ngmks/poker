@@ -4,13 +4,16 @@ PWA de Texas Hold'em sans limite, en jetons fictifs : https://ngmks.github.io/po
 
 « Jouer sans IA » utilise des adversaires programmés.
 
-## Consommation
+## Comment jouent les adversaires
 
-Un seul modèle joue tous les adversaires : [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/), un modèle de décision. Il ne rédige rien : il renvoie une probabilité pour chaque action permise, et seuls les jetons d'entrée sont comptés.
+Deux modèles de [Workers AI](https://developers.cloudflare.com/workers-ai/) se partagent les décisions :
 
-- Le message envoyé tient en une ligne : `Pair. Win 48%, need 30%.` Il fait environ 135 jetons, dont 113 incompressibles, soit environ 0,5 neurone.
-- Les chances de gagner sont calculées sur le téléphone.
-- Le niveau (erreur d'estimation, constance, méfiance face aux relances) et le style (goût pour se coucher, suivre ou relancer) sont appliqués sur le téléphone aux probabilités reçues. Ils ne coûtent aucun jeton.
+- **Coups importants, tant que le joueur humain est dans la main :** [Gemma 4 26B](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) écrit un raisonnement de 50 mots, puis choisit. Il reçoit le caractère et le niveau du joueur, le déroulé de la main et les habitudes observées de chaque adversaire (`src/ai/habits.ts`). Un débutant ne reçoit pas les habitudes. Un coup est important s'il est serré, cher, ou si le pot est déjà gros (`matters` dans `src/ai/agent.ts`).
+- **Autres coups :** [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) renvoie une probabilité par action ; le niveau et le style sont appliqués sur le téléphone. Il joue aussi à la place de Gemma si celui-ci échoue ou dépasse 12 secondes.
+
+Le raisonnement ne quitte jamais le relais. L'app corrige les coups absurdes : se coucher alors que la parole est gratuite, coucher une main presque imbattable, miser hors limites.
+
+Mesures du 30/12/2026 : environ 4 neurones par coup raisonné, 0,5 par coup rapide. Au-delà de 90 % de `DAILY_NEURONS`, tous les coups sont joués par Clef-flash.
 
 ## Connexion à l'IA
 
