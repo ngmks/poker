@@ -233,6 +233,8 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   };
 
   const highlight = (id: string, hand: string | null) => {
+    // Le gagnant d'un pot annexe touche ses jetons, mais seule la meilleure main est mise en valeur.
+    if (hand && shown.some((o) => evaluate(cardsOf(o)) > evaluate(cardsOf(id)))) return;
     spots[id].seat.classList.add('winner');
     if (!hand) return;
     const best = new Set(bestFive(cardsOf(id)).map(String));
@@ -458,26 +460,42 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   const verdict = (): HTMLElement => {
     const { result } = session;
     const score = (id: string) => evaluate(cardsOf(id));
-    const sorted = [...wins].sort((a, b) => b.amount - a.amount);
+    const list = (ids: string[]) => new Intl.ListFormat('fr').format(ids.map((id) => (id === HUMAN ? 'toi' : names[id])));
+    const amountOf = (id: string) => wins.find((w) => w.id === id)?.amount ?? 0;
+    // La meilleure main d'abord, même si un autre joueur touche plus de jetons grâce à un pot annexe.
+    const sorted = wins.length > 1 ? [...wins].sort((a, b) => score(b.id) - score(a.id) || b.amount - a.amount) : wins;
     const [first] = sorted;
-    const tie = sorted.length > 1 && sorted.every((w) => score(w.id) === score(first.id));
-    let headline = tie
-      ? `Égalité : ${new Intl.ListFormat('fr').format(sorted.map((w) => (w.id === HUMAN ? 'toi' : names[w.id])))} ${sorted.some((w) => w.id === HUMAN) ? 'partagez' : 'partagent'} le pot`
-      : sorted.map((w) => `${who(w.id, 'gagnes', 'gagne')} ${formatChips(w.amount)}`).join(', ');
-    if (result === 'won') headline += ' et la partie !';
-    if (result === 'lost') headline += ', tu es éliminé';
+    const best = sorted.filter((w) => w === first || score(w.id) === score(first.id));
+    const rest = sorted.filter((w) => !best.includes(w));
+    const end = result === 'won' ? ' et la partie !' : result === 'lost' ? ', tu es éliminé' : '';
 
-    // Deux lignes : le gagnant, puis toi si tu as montré ta main, sinon la meilleure main battue.
-    const others = shown.filter((id) => id !== first.id).sort((a, b) => score(b) - score(a));
-    const second = others.includes(HUMAN) ? HUMAN : others[0];
+    let headline: string;
+    if (rest.length) {
+      const put = session.hand!.seats.find((s) => s.id === first.id)!.total;
+      const mine = first.id === HUMAN;
+      const limit = best.length > 1
+        ? `Meilleures mains : ${list(best.map((w) => w.id))}, limitées par leur tapis.`
+        : `${mine ? 'Tu as' : `${names[first.id]} a`} la meilleure main, mais avec ${formatChips(put)} misés, ${mine ? 'ta' : 'sa'} part s’arrête à ${formatChips(first.amount)}.`;
+      headline = `${limit} Le reste, ${formatChips(rest.reduce((n, w) => n + w.amount, 0))}, est pour ${list(rest.map((w) => w.id))}.`;
+    } else if (best.length > 1) {
+      headline = `Égalité : ${list(best.map((w) => w.id))} ${best.some((w) => w.id === HUMAN) ? 'partagez' : 'partagent'} le pot${end}`;
+    } else {
+      headline = `${who(first.id, 'gagnes', 'gagne')} ${formatChips(first.amount)}${end}`;
+    }
+
+    // Deux lignes : la meilleure main, puis le gagnant du reste, ou toi si tu as montré la tienne, ou la suivante.
+    const others = shown.filter((id) => id !== first.id).sort((a, b) => amountOf(b) - amountOf(a) || score(b) - score(a));
+    const second = rest.length && !amountOf(HUMAN) ? rest[0].id : others.includes(HUMAN) ? HUMAN : others[0];
     const row = (id: string, rival?: string) => {
       const { cards, text } = describe(cardsOf(id), rival ? cardsOf(rival) : undefined);
-      return h('li', { class: wins.some((w) => w.id === id) ? 'won' : '' },
-        h('span', { class: 'who' }, h('strong', {}, id === HUMAN ? 'Toi' : names[id]), h('span', { class: 'what' }, text)),
+      return h('li', { class: best.some((w) => w.id === id) ? 'won' : '' },
+        h('span', { class: 'who' },
+          h('span', {}, h('strong', {}, id === HUMAN ? 'Toi' : names[id]), !!amountOf(id) && h('b', { class: 'part' }, `+ ${formatChips(amountOf(id))}`)),
+          h('span', { class: 'what' }, text)),
         h('span', { class: 'five' }, ...cards.map(miniEl)));
     };
     return h('div', { class: 'verdict' },
-      h('p', { class: 'headline', role: 'status' }, headline),
+      h('p', { class: rest.length ? 'split' : 'headline', role: 'status' }, headline),
       first.hand
         ? h('ul', { class: 'hands' }, row(first.id, second), !!second && row(second, first.id))
         : h('p', { class: 'why' }, first.id === HUMAN ? 'Tous les autres se sont couchés.' : 'Tous ses adversaires se sont couchés.'));

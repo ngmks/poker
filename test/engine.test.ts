@@ -61,6 +61,21 @@ describe('évaluation', () => {
     expect(versus('Ts Kd', 'Tc Kh')).toBe('paire de 10');
     expect(versus('Ts Kd', '9c 9h')).toBe('paire de 10');
   });
+  it('un tapis court ne gagne que le pot principal, même avec la meilleure main', () => {
+    // Bouton P0 ; P1 petite blind, P2 grosse blind, P3 à tapis pour 10. Cartes : P1, P2, P3, P0, deux tours, puis brûlée et tableau.
+    const deck = deckFor('2c 7c As 3c 8h Kd 9d Jh 2d Qs 6h 5c 2h 6s 3h 4h');
+    const hand = new Hand(players(1822, 148, 2000, 10), 0, 10, 20, deck);
+    hand.act(call); // P3, tapis 10
+    hand.act(fold); // P0
+    hand.act(raise(40)); // P1
+    hand.act(call); // P2
+    hand.act(check); // P1
+    hand.act(raise(20)); // P2 mise
+    hand.act(fold); // P1
+    const wins = hand.events.filter((e) => e.type === 'win').map((e) => [e.id, e.amount]);
+    expect(wins).toEqual([['P3', 30], ['P2', 60]]);
+    expect(hand.seats.reduce((n, s) => n + s.stack, 0)).toBe(3980);
+  });
   it('ordonne et départage', () => {
     expect(ev('6s 5d 4c 3h 2s')).toBeGreaterThan(ev('5s 4d 3c 2h As'));
     expect(ev('Ks Kd Qc Qh As')).toBeGreaterThan(ev('Ks Kd Qc Qh Js'));
