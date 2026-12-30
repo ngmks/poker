@@ -36,6 +36,14 @@ Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter
 - Si le téléphone demande de réduire les animations, elles sont supprimées.
 - Polices Yeseva One et Barlow Semi Condensed, sous licence OFL (`src/fonts/`), servies par l'app.
 
+## Entre amis
+
+- « Inviter des amis » ouvre une table et donne un code de cinq caractères (ou un lien `?table=CODE`). L'invité le saisit dans « Rejoindre une table ». Six joueurs au plus ; les adversaires IA occupent les chaises restantes.
+- L'appareil de l'organisateur distribue, arbitre et appelle l'IA par son propre relais. L'invité n'a besoin d'aucun compte et ne reçoit ni l'adresse du relais, ni son code d'accès, ni les cartes des autres.
+- Les appareils se parlent directement (WebRTC). Le serveur public de [PeerJS](https://peerjs.com) ne sert qu'à les mettre en relation, comme dans [Lettres](https://github.com/ngmks/lettres).
+- Un invité coupé retrouve sa place et la main en cours. S'il ne revient pas en 30 secondes, son tour passe. Si l'organisateur quitte, la partie est enregistrée et la table se rouvre avec le même code.
+- `src/net/room.ts` arbitre, `src/net/guest.ts` suit la partie chez l'invité, `src/net/peer.ts` gère la connexion. Augmenter `PROTOCOL` si les messages changent.
+
 ## Mises à jour
 
 Le numéro de version est le nombre de commits : rien à incrémenter à la main. L'app lit `version.json` au démarrage, à chaque retour dans l'app et toutes les 30 minutes. Si une version plus récente est en ligne, un bandeau propose de mettre à jour ; pendant une main, il attend la fin de la main.

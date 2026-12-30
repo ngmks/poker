@@ -1,21 +1,33 @@
 import './style.css';
 import { loadConnection } from './ai/relay';
+import { normalizeCode } from './net/protocol';
 import { Session, type SavedGame } from './session';
 import { connectScreen } from './ui/connect';
+import { guestScreen, hostScreen, joinScreen } from './ui/friends';
 import { setupScreen } from './ui/setup';
 import { tableScreen } from './ui/table';
 import { watchUpdates } from './update';
 
 const root = document.getElementById('app')!;
 const home = () => {
-  setupScreen(root, { play, connect: () => connectScreen(root, home) });
+  setupScreen(root, {
+    play,
+    connect: () => connectScreen(root, home),
+    host: (saved) => { hostScreen(root, home, saved); scrollTo(0, 0); },
+    join: (code) => { joinScreen(root, home, code); scrollTo(0, 0); },
+    rejoin: (code) => { guestScreen(root, home, code); scrollTo(0, 0); },
+  });
   scrollTo(0, 0);
 };
 const play = (game: SavedGame) => {
   tableScreen(root, new Session(game, loadConnection()), home);
   scrollTo(0, 0);
 };
-home();
+// Lien d'invitation : le code est déjà rempli.
+const invited = normalizeCode(new URLSearchParams(location.search).get('table') ?? '');
+if (location.search) history.replaceState(null, '', location.pathname);
+if (invited) joinScreen(root, home, invited);
+else home();
 
 /**
  * App installée sur iPhone : la hauteur annoncée oublie la barre d'état, d'où une bande vide en bas de la table.

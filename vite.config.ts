@@ -11,7 +11,7 @@ const DATE = git('log -1 --format=%cd --date=format:%d/%m/%Y');
 /** Politique de sécurité de la page publiée : seuls les scripts de l'app s'exécutent, et le réseau se limite au https. */
 const CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "font-src 'self'", "manifest-src 'self'", "worker-src 'self'",
-  "connect-src 'self' https:", "base-uri 'none'", "form-action 'none'",
+  "connect-src 'self' https: wss://0.peerjs.com", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
 const STATIC_FILES = ['manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];

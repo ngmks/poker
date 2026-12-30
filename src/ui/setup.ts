@@ -3,28 +3,11 @@ import { clearGame, loadGame, newGame, type SavedGame } from '../session';
 import { versionLabel } from '../update';
 import { looksFor, portrait } from './avatars';
 import { formatChips, h } from './dom';
+import { isShared, lastInvite } from './friends';
 import { cardEl, chipsEl, reveal } from './pieces';
+import { FALLBACK_NAMES as NAMES, loadPrefs, savePrefs } from './prefs';
 
-const PREFS_KEY = 'poker-ia.table';
 const MAX_OPPONENTS = 5;
-const NAMES = ['Margot', 'Théo', 'Inès', 'Basile', 'Nour', 'Lucien', 'Salomé', 'Marius'];
-const DEFAULTS = NAMES.slice(0, 3);
-
-interface Prefs {
-  human: string;
-  /** Seulement les noms : niveau et style sont tirés au sort au début de la partie. */
-  opponents: string[];
-}
-
-function loadPrefs(): Prefs {
-  try {
-    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
-    // Les anciennes versions enregistraient aussi le niveau et le style.
-    const opponents = p?.opponents?.map((o: any) => (typeof o === 'string' ? o : o.name));
-    if (opponents?.length && opponents.every((n: unknown) => typeof n === 'string')) return { human: String(p.human), opponents };
-  } catch { /* préférences illisibles : on repart des valeurs par défaut */ }
-  return { human: 'Moi', opponents: [...DEFAULTS] };
-}
 
 /** La table qui t'attend : lampe, adversaires choisis, tapis. */
 function scene(looks: string[]): HTMLElement {
@@ -39,9 +22,11 @@ function scene(looks: string[]): HTMLElement {
     h('div', { class: 'props' }, chipsEl(3500), h('span', { class: 'hand' }, ...hand), chipsEl(630)));
 }
 
-export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void; connect(): void }): void {
+export function setupScreen(root: HTMLElement, go: {
+  play(game: SavedGame): void; connect(): void; host(saved?: SavedGame): void; join(code?: string): void; rejoin(code: string): void;
+}): void {
   const prefs = loadPrefs();
-  const save = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  const save = () => savePrefs(prefs);
 
   const draw = () => {
     const connected = loadConnection() !== null;
@@ -57,13 +42,21 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
       clearGame();
       go.play(newGame(prefs.human.trim() || 'Moi', opponents, demo));
     };
-    const canResume = saved && (saved.demo || connected);
+    const canResume = saved && (saved.demo || connected || isShared(saved));
+    const invite = lastInvite();
 
     const looks = looksFor(prefs.opponents.map((o) => o.trim()));
 
     root.replaceChildren(h('main', { class: 'lobby' },
       h('div', { class: 'poster' }, scene(looks), h('h1', {}, 'Poker')),
       h('div', { class: 'desk' },
+        h('div', { class: 'guests' },
+          h('h2', {}, 'Entre amis'),
+          h('p', { class: 'hint' }, 'Invite quelqu’un avec un code. Les adversaires choisis plus bas complètent la table.'),
+          h('div', { class: 'duo' },
+            h('button', { class: 'btn', onclick: () => go.host() }, 'Inviter des amis'),
+            h('button', { class: 'btn', onclick: () => go.join() }, 'Rejoindre une table')),
+          !!invite && h('button', { class: 'link', onclick: () => go.rejoin(invite) }, `Revenir à la table ${invite}`)),
         h('div', { class: 'guests' },
           h('h2', {}, 'À ta table ce soir'),
           h('p', { class: 'hint' }, 'Niveau et style tirés au sort à chaque partie. À toi de les deviner.'),
@@ -83,7 +76,7 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
               save();
               draw();
             },
-          }, 'Inviter un adversaire')),
+          }, 'Ajouter un adversaire')),
         h('label', { class: 'field' }, 'Ton nom', h('input', {
           id: 'nom', value: prefs.human, maxlength: 14, autocomplete: 'off',
           oninput: (e: Event) => { prefs.human = (e.target as HTMLInputElement).value; save(); },
@@ -93,9 +86,9 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
           connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion')),
         h('p', { class: 'hint version' }, versionLabel)),
       h('div', { class: 'start' },
-        canResume && h('button', { class: 'btn resume', onclick: () => go.play(saved) },
+        canResume && h('button', { class: 'btn resume', onclick: () => (isShared(saved) ? go.host(saved) : go.play(saved)) },
           h('span', {}, 'Reprendre'),
-          h('strong', {}, `${formatChips(saved.players[0].stack)} jetons`)),
+          h('strong', {}, isShared(saved) ? `Table ${saved.room}` : `${formatChips(saved.players[0].stack)} jetons`)),
         connected
           ? h('button', { class: 'btn raise', onclick: () => start(false) }, canResume ? 'Nouvelle partie' : 'S’asseoir à la table')
           : h('button', { class: 'btn raise', onclick: go.connect }, 'Connecter l’IA'))));
