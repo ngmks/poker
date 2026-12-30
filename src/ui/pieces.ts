@@ -27,6 +27,9 @@ export function reveal(el: HTMLElement, c: Card): void {
   el.classList.add('up');
 }
 
+/** Carte miniature, pour montrer une combinaison dans une ligne de texte. */
+export const miniEl = (c: Card) => h('span', { class: suitOf(c) === 1 || suitOf(c) === 2 ? 'mini red' : 'mini', role: 'img', 'aria-label': cardName(c) }, rankLabel(c), suitEl(suitOf(c)));
+
 const VALUES = [1000, 500, 100, 25, 5, 1];
 
 /** Pile de jetons : les plus grosses valeurs d'abord, cinq jetons au plus. */

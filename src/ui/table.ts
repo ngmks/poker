@@ -1,13 +1,14 @@
 import { RelayFailure } from '../ai/relay';
-import type { Card } from '../engine/cards';
-import { bestFive, handName } from '../engine/evaluate';
+import { cardLabel, type Card } from '../engine/cards';
+import { bestFive, describe, evaluate } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
 import { HUMAN, type Session, type TableView } from '../session';
 import { setPlaying } from '../update';
 import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
-import { cardEl, chipsEl, reveal } from './pieces';
+import { helpDialog } from './help';
+import { cardEl, chipsEl, miniEl, reveal } from './pieces';
 import { raiseSizes, wheel } from './wheel';
 
 /** Places autour de la table, dans le sens du jeu, selon le nombre d'adversaires (voir style.css). */
@@ -19,12 +20,12 @@ const PLACES: Record<number, string[]> = {
   5: ['left-low', 'left-up', 'top', 'right-up', 'right-low'],
 };
 
-const MASCULINE = ['brelan', 'full', 'carré'];
-
 interface Seat {
   stack: number;
   /** Jetons posés devant le joueur, pas encore réunis au pot. */
   bet: number;
+  /** Jetons gagnés dans cette main. */
+  gain: number;
   folded: boolean;
   last: string;
   cards: HTMLElement[];
@@ -50,6 +51,8 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   let boardEls: HTMLElement[] = [];
   let pot = 0;
   let wins: { id: string; amount: number; hand: string | null }[] = [];
+  let shown: string[] = [];
+  let log: string[] = [];
   let closed = false;
 
   const rivals = game.players.filter((p) => p.spec);
@@ -92,7 +95,17 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   const controls = h('section', { class: 'controls', 'aria-label': 'Tes actions' });
   const status = h('p', { class: 'status-line', role: 'status' });
   const say = (text: string) => { status.textContent = text; };
-  const idle = () => controls.replaceChildren(status);
+  /** Pendant que les autres jouent, le bas de l'écran raconte la main. */
+  const feed = h('ul', { class: 'feed' });
+  const tell = (text: string) => {
+    log.push(text);
+    feed.replaceChildren(...log.slice(-4).map((l) => h('li', {}, l)));
+  };
+  const idle = () => {
+    feed.replaceChildren(...log.slice(-4).map((l) => h('li', {}, l)));
+    controls.replaceChildren(feed, status);
+  };
+  const cardsOf = (id: string) => [...session.hand!.seats.find((s) => s.id === id)!.cards, ...board];
 
   // La table ne défile jamais : seules la roulette et les fenêtres de dialogue suivent le doigt.
   const freeze = (e: TouchEvent) => {
@@ -119,8 +132,11 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   root.replaceChildren(h('main', { class: 'table' },
     h('header', { class: 'topbar' },
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
-      h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota),
+      h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota,
+      h('button', { class: 'icon help', 'aria-label': 'Ordre des combinaisons', onclick: () => void helpDialog() }, '?')),
     stage, controls));
+
+  const who = (id: string, you: string, they: string) => (id === HUMAN ? `Tu ${you}` : `${names[id]} ${they}`);
 
   /** Une fois couché, le joueur n'a plus rien à décider : la fin de la main va plus vite. */
   const pause = (ms: number) => wait(seats[HUMAN]?.folded ? ms * 0.6 : ms);
@@ -133,12 +149,13 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     if (s) count(v.stack, s.stack, formatChips);
     else v.stack.textContent = 'Éliminé';
     v.front.classList.toggle('empty', !s?.bet && !s?.last);
+    v.front.classList.toggle('gain', !!s?.gain);
     v.front.classList.toggle('has-bet', !!s?.bet);
     if (v.chips.dataset.amount !== String(s?.bet ?? 0)) {
       v.chips.dataset.amount = String(s?.bet ?? 0);
       v.chips.replaceChildren(...(s?.bet ? [chipsEl(s.bet)] : []));
     }
-    v.amount.textContent = s?.bet ? formatChips(s.bet) : '';
+    v.amount.textContent = s?.gain ? `+ ${formatChips(s.gain)}` : s?.bet ? formatChips(s.bet) : '';
     v.last.textContent = s?.last ?? '';
   };
 
@@ -150,8 +167,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
 
   const renderMade = () => {
     const me = seats[HUMAN];
-    const hole = session.hand?.seats.find((s) => s.id === HUMAN)?.cards;
-    made.textContent = board.length && me && !me.folded && hole ? handName([...hole, ...board]) : '';
+    made.textContent = board.length && me && !me.folded ? describe(cardsOf(HUMAN)).text : '';
   };
 
   const lightOn = (id: string | null) => { light.className = `light${id ? ` on at-${spots[id].place}` : ''}`; };
@@ -219,17 +235,19 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   const highlight = (id: string, hand: string | null) => {
     spots[id].seat.classList.add('winner');
     if (!hand) return;
-    const best = new Set(bestFive([...session.hand!.seats.find((s) => s.id === id)!.cards, ...board]).map(String));
+    const best = new Set(bestFive(cardsOf(id)).map(String));
     stage.classList.add('showdown');
     for (const el of [...boardEls, ...seats[id].cards]) if (best.has(el.dataset.card!)) el.classList.add('best');
   };
 
   const reset = () => {
     for (const id of Object.keys(seats)) delete seats[id];
-    for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, folded: false, last: '', cards: [] };
+    for (const p of session.alive) seats[p.id] = { stack: p.stack, bet: 0, gain: 0, folded: false, last: '', cards: [] };
     board = [];
     boardEls = [];
     wins = [];
+    shown = [];
+    log = [];
     pot = 0;
     stage.classList.remove('showdown');
     slots.replaceChildren(...Array.from({ length: 5 }, () => h('span', { class: 'slot' })));
@@ -279,8 +297,9 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         reveal(el, fresh[i]);
         await wait(calm() ? 0 : 130);
       }
+      tell(`${{ preflop: '', flop: 'Flop', turn: 'Tournant', river: 'Rivière' }[e.street]} : ${fresh.map(cardLabel).join(' ')}`);
       renderMade();
-      await pause(550);
+      await pause(700);
       return;
     }
 
@@ -291,6 +310,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         s.stack -= e.amount;
         s.bet += e.amount;
         s.last = 'Blind';
+        tell(`${who(e.id, 'paies', 'paie')} la ${e.kind === 'big' ? 'grosse' : 'petite'} blind, ${formatChips(e.amount)}`);
         toss(e.amount, v.seat, v.front, 300);
         await wait(calm() ? 0 : 240);
         render(e.id);
@@ -302,6 +322,12 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         if (e.action === 'fold') s.folded = true;
         const word = { fold: 'Couché', check: 'Parole', call: 'Suit', raise: e.opening ? 'Mise' : 'Relance' }[e.action];
         s.last = e.allIn ? 'Tapis' : word;
+        tell({
+          fold: `${who(e.id, 'te couches', 'se couche')}`,
+          check: `${who(e.id, 'dis', 'dit')} parole`,
+          call: `${who(e.id, 'suis', 'suit')}, ${formatChips(e.amount)}`,
+          raise: e.opening ? `${who(e.id, 'mises', 'mise')} ${formatChips(e.to)}` : `${who(e.id, 'relances', 'relance')} à ${formatChips(e.to)}`,
+        }[e.action] + (e.allIn ? ', tapis !' : ''));
         if (e.amount) {
           toss(e.amount, v.seat, v.front, 340);
           await wait(calm() ? 0 : 300);
@@ -313,7 +339,7 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
           v.last.animate([{ scale: 0.7, opacity: 0 }, { scale: 1.12, opacity: 1, offset: 0.6 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
           if (e.allIn) stage.animate([{ translate: '0 0' }, { translate: '0 5px' }, { translate: '0 -3px' }, { translate: '0 0' }], { duration: 260 });
         }
-        await pause(350);
+        await pause(650);
         return;
       }
       case 'refund':
@@ -329,12 +355,14 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         await collect();
         if (closed) return;
         lightOn(null);
+        shown.push(e.id);
+        s.last = e.hand;
+        render(e.id);
         if (e.id !== HUMAN) {
-          s.last = e.hand;
           v.seat.classList.add('shown');
           s.cards.forEach((el, i) => reveal(el, e.cards[i]));
-          render(e.id);
-          await wait(650);
+          tell(`${names[e.id]} montre ${describe(cardsOf(e.id)).text}`);
+          await wait(1000);
         }
         return;
       case 'win':
@@ -343,13 +371,14 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
         lightOn(e.id);
         wins.push(e);
         highlight(e.id, e.hand);
-        await pause(e.hand ? 500 : 150);
+        await pause(e.hand ? 900 : 200);
         toss(e.amount, potChips, v.seat, 600);
         pot = Math.max(0, pot - e.amount);
         renderPot();
         await wait(calm() ? 0 : 560);
         s.stack += e.amount;
-        s.last = `+ ${formatChips(e.amount)}`;
+        s.gain += e.amount;
+        s.last = e.hand ?? 'Gagne';
         render(e.id);
         await wait(300);
         return;
@@ -425,12 +454,33 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     controls.replaceChildren(pad);
   }
 
-  const summary = () => {
-    const [w] = wins;
-    if (!w) return '';
-    if (wins.length > 1) return `${new Intl.ListFormat('fr').format(wins.map((x) => names[x.id]))} se partagent le pot`;
-    const who = w.id === HUMAN ? 'Tu gagnes' : `${names[w.id]} gagne`;
-    return `${who} ${formatChips(w.amount)}${w.hand ? ` avec ${MASCULINE.includes(w.hand) ? 'un' : 'une'} ${w.hand}` : ''}`;
+  /** Explique la fin de main : qui gagne, avec quelles cartes, et contre quoi. */
+  const verdict = (): HTMLElement => {
+    const { result } = session;
+    const score = (id: string) => evaluate(cardsOf(id));
+    const sorted = [...wins].sort((a, b) => b.amount - a.amount);
+    const [first] = sorted;
+    const tie = sorted.length > 1 && sorted.every((w) => score(w.id) === score(first.id));
+    let headline = tie
+      ? `Égalité : ${new Intl.ListFormat('fr').format(sorted.map((w) => (w.id === HUMAN ? 'toi' : names[w.id])))} ${sorted.some((w) => w.id === HUMAN) ? 'partagez' : 'partagent'} le pot`
+      : sorted.map((w) => `${who(w.id, 'gagnes', 'gagne')} ${formatChips(w.amount)}`).join(', ');
+    if (result === 'won') headline += ' et la partie !';
+    if (result === 'lost') headline += ', tu es éliminé';
+
+    // Deux lignes : le gagnant, puis toi si tu as montré ta main, sinon la meilleure main battue.
+    const others = shown.filter((id) => id !== first.id).sort((a, b) => score(b) - score(a));
+    const second = others.includes(HUMAN) ? HUMAN : others[0];
+    const row = (id: string, rival?: string) => {
+      const { cards, text } = describe(cardsOf(id), rival ? cardsOf(rival) : undefined);
+      return h('li', { class: wins.some((w) => w.id === id) ? 'won' : '' },
+        h('span', { class: 'who' }, h('strong', {}, id === HUMAN ? 'Toi' : names[id]), h('span', { class: 'what' }, text)),
+        h('span', { class: 'five' }, ...cards.map(miniEl)));
+    };
+    return h('div', { class: 'verdict' },
+      h('p', { class: 'headline', role: 'status' }, headline),
+      first.hand
+        ? h('ul', { class: 'hands' }, row(first.id, second), !!second && row(second, first.id))
+        : h('p', { class: 'why' }, first.id === HUMAN ? 'Tous les autres se sont couchés.' : 'Tous ses adversaires se sont couchés.'));
   };
 
   /** Pluie de jetons quand la partie est gagnée. */
@@ -451,10 +501,9 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
 
   const afterHand = () => new Promise<void>((next) => {
     const { result } = session;
-    const headline = result === 'won' ? 'Tu as gagné la partie !' : result === 'lost' ? 'Tu n’as plus de jetons' : summary();
     if (result === 'won') celebrate();
     controls.replaceChildren(
-      h('p', { class: 'headline', role: 'status' }, headline),
+      verdict(),
       h('div', { class: 'actions' },
         h('button', { class: 'btn raise', onclick: () => { idle(); next(); } }, result ? 'Nouvelle partie' : 'Main suivante')));
   });
