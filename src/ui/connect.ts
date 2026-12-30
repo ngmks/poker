@@ -15,7 +15,7 @@ export function connectScreen(root: HTMLElement, back: () => void): void {
   const code = h('input', {
     type: 'password', value: current?.code ?? '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', required: true,
   });
-  const submit = h('button', { class: 'btn primary', type: 'submit' }, 'Vérifier et connecter');
+  const submit = h('button', { class: 'btn raise', type: 'submit' }, 'Vérifier et connecter');
 
   const onsubmit = async (e: Event) => {
     e.preventDefault();

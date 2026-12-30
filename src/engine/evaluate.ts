@@ -72,6 +72,20 @@ export function evaluate(cards: readonly Card[]): number {
 export const categoryOf = (score: number) => Math.floor(score / 13 ** 5);
 export const handName = (cards: readonly Card[]) => CATEGORIES[categoryOf(evaluate(cards))];
 
+/** Les cinq cartes qui font la meilleure main, parmi 5 à 7. */
+export function bestFive(cards: readonly Card[]): Card[] {
+  const target = evaluate(cards);
+  const search = (kept: readonly Card[], from: number): Card[] | null => {
+    if (kept.length === 5) return evaluate(kept) === target ? [...kept] : null;
+    for (let i = from; i < kept.length; i++) {
+      const found = search(kept.filter((_, j) => j !== i), i);
+      if (found) return found;
+    }
+    return null;
+  };
+  return search(cards, 0)!;
+}
+
 /** Part du pot espérée contre `opponents` mains au hasard, estimée par tirages. */
 export function equity(hole: readonly Card[], board: readonly Card[], opponents: number, trials = 400): number {
   const known = new Set([...hole, ...board]);

@@ -1,7 +1,9 @@
 import { loadConnection } from '../ai/relay';
 import { clearGame, loadGame, newGame, type SavedGame } from '../session';
 import { versionLabel } from '../update';
+import { looksFor, portrait } from './avatars';
 import { formatChips, h } from './dom';
+import { cardEl, chipsEl, reveal } from './pieces';
 
 const PREFS_KEY = 'poker-ia.table';
 const MAX_OPPONENTS = 5;
@@ -24,6 +26,19 @@ function loadPrefs(): Prefs {
   return { human: 'Moi', opponents: [...DEFAULTS] };
 }
 
+/** La table qui t'attend : lampe, adversaires choisis, tapis. */
+function scene(looks: string[]): HTMLElement {
+  const hand = [cardEl(), cardEl()];
+  reveal(hand[0], 51);
+  reveal(hand[1], 46);
+  return h('div', { class: 'scene', 'aria-hidden': 'true' },
+    h('div', { class: 'glow' }),
+    h('div', { class: 'lamp' }),
+    h('div', { class: `company n${looks.length}` }, ...looks.map(portrait)),
+    h('div', { class: 'edge' }, h('div', { class: 'cloth' })),
+    h('div', { class: 'props' }, chipsEl(3500), h('span', { class: 'hand' }, ...hand), chipsEl(630)));
+}
+
 export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void; connect(): void }): void {
   const prefs = loadPrefs();
   const save = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -44,44 +59,46 @@ export function setupScreen(root: HTMLElement, go: { play(game: SavedGame): void
     };
     const canResume = saved && (saved.demo || connected);
 
-    root.replaceChildren(h('main', { class: 'setup' },
-      h('h1', {}, 'Poker'),
-      h('p', { class: 'lede' }, 'Texas Hold’em sans limite. Chaque adversaire ne voit que ses propres cartes.'),
-      canResume && h('button', { class: 'btn resume', onclick: () => go.play(saved) },
-        h('strong', {}, 'Reprendre la partie'),
-        h('span', {}, `Main ${saved.handNo + 1}, ${formatChips(saved.players[0].stack)} jetons`)),
-      h('label', { class: 'field' }, 'Ton nom', h('input', {
-        value: prefs.human, maxlength: 14, autocomplete: 'off',
-        oninput: (e: Event) => { prefs.human = (e.target as HTMLInputElement).value; save(); },
-      })),
-      h('h2', {}, 'Tes adversaires'),
-      h('p', { class: 'hint' }, 'Leur niveau et leur style sont tirés au sort à chaque partie. À toi de les deviner.'),
-      h('ul', { class: 'roster' }, ...prefs.opponents.map((name, i) => h('li', { class: `seat-${i + 1}` },
-        h('span', { class: 'avatar', 'aria-hidden': 'true' }, name.trim().charAt(0).toUpperCase() || '?'),
-        h('input', {
-          value: name, maxlength: 14, 'aria-label': `Nom de l'adversaire ${i + 1}`, autocomplete: 'off',
-          oninput: (e: Event) => { prefs.opponents[i] = (e.target as HTMLInputElement).value; save(); }, onblur: draw,
-        }),
-        prefs.opponents.length > 1 && h('button', {
-          class: 'icon', 'aria-label': `Retirer ${name}`,
-          onclick: () => { prefs.opponents.splice(i, 1); save(); draw(); },
-        }, '×')))),
-      prefs.opponents.length < MAX_OPPONENTS && h('button', {
-        class: 'btn ghost', onclick: () => {
-          const name = NAMES.find((n) => !prefs.opponents.includes(n))!;
-          prefs.opponents.push(name);
-          save();
-          draw();
-        },
-      }, 'Ajouter un adversaire'),
-      h('div', { class: 'start' },
-        connected
-          ? h('button', { class: 'btn primary', onclick: () => start(false) }, 'Jouer contre l’IA')
-          : h('button', { class: 'btn primary', onclick: go.connect }, 'Connecter l’IA'),
+    const looks = looksFor(prefs.opponents.map((o) => o.trim()));
+
+    root.replaceChildren(h('main', { class: 'lobby' },
+      h('div', { class: 'poster' }, scene(looks), h('h1', {}, 'Poker')),
+      h('div', { class: 'desk' },
+        h('div', { class: 'guests' },
+          h('h2', {}, 'À ta table ce soir'),
+          h('p', { class: 'hint' }, 'Niveau et style tirés au sort à chaque partie. À toi de les deviner.'),
+          h('ul', { class: 'roster' }, ...prefs.opponents.map((name, i) => h('li', {},
+            h('span', { class: 'avatar' }, portrait(looks[i])),
+            h('input', {
+              id: `adversaire-${i + 1}`, value: name, maxlength: 14, 'aria-label': `Nom de l'adversaire ${i + 1}`, autocomplete: 'off',
+              oninput: (e: Event) => { prefs.opponents[i] = (e.target as HTMLInputElement).value; save(); },
+            }),
+            prefs.opponents.length > 1 && h('button', {
+              class: 'icon', 'aria-label': `Retirer ${name}`,
+              onclick: () => { prefs.opponents.splice(i, 1); save(); draw(); },
+            }, '×')))),
+          prefs.opponents.length < MAX_OPPONENTS && h('button', {
+            class: 'btn add', onclick: () => {
+              prefs.opponents.push(NAMES.find((n) => !prefs.opponents.includes(n))!);
+              save();
+              draw();
+            },
+          }, 'Inviter un adversaire')),
+        h('label', { class: 'field' }, 'Ton nom', h('input', {
+          id: 'nom', value: prefs.human, maxlength: 14, autocomplete: 'off',
+          oninput: (e: Event) => { prefs.human = (e.target as HTMLInputElement).value; save(); },
+        })),
         h('div', { class: 'links' },
           h('button', { class: 'link', onclick: () => start(true) }, 'Jouer sans IA'),
-          connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion'))),
-      h('p', { class: 'hint' }, versionLabel)));
+          connected && h('button', { class: 'link', onclick: go.connect }, 'Gérer la connexion')),
+        h('p', { class: 'hint version' }, versionLabel)),
+      h('div', { class: 'start' },
+        canResume && h('button', { class: 'btn resume', onclick: () => go.play(saved) },
+          h('span', {}, 'Reprendre'),
+          h('strong', {}, `${formatChips(saved.players[0].stack)} jetons`)),
+        connected
+          ? h('button', { class: 'btn raise', onclick: () => start(false) }, canResume ? 'Nouvelle partie' : 'S’asseoir à la table')
+          : h('button', { class: 'btn raise', onclick: go.connect }, 'Connecter l’IA'))));
   };
   draw();
 }

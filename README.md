@@ -25,6 +25,14 @@ PWA (GitHub Pages)  --code d'accès-->  relais (Cloudflare Worker)  -->  Workers
 
 Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter l'IA » de l'application.
 
+## Interface
+
+- `src/ui/table.ts` crée la table une seule fois, puis déplace et met à jour ses éléments : c'est ce qui permet les animations (`src/ui/motion.ts`).
+- Toutes les tailles de la scène sont en `--u` (voir `src/style.css`) : la table tient en entier sur tout écran, sans défilement.
+- Une carte cachée ne contient pas sa valeur dans la page avant d'être retournée. Le portrait dépend du nom, jamais du niveau ni du style.
+- Si le téléphone demande de réduire les animations, elles sont supprimées.
+- Polices Yeseva One et Barlow Semi Condensed, sous licence OFL (`src/fonts/`), servies par l'app.
+
 ## Mises à jour
 
 Le numéro de version est le nombre de commits : rien à incrémenter à la main. L'app lit `version.json` au démarrage, à chaque retour dans l'app et toutes les 30 minutes. Si une version plus récente est en ligne, un bandeau propose de mettre à jour ; pendant une main, il attend la fin de la main.
