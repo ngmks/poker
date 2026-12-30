@@ -8,6 +8,7 @@ import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { cardEl, chipsEl, reveal } from './pieces';
+import { raiseSizes, wheel } from './wheel';
 
 /** Places autour de la table, dans le sens du jeu, selon le nombre d'adversaires (voir style.css). */
 const PLACES: Record<number, string[]> = {
@@ -93,8 +94,17 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
   const say = (text: string) => { status.textContent = text; };
   const idle = () => controls.replaceChildren(status);
 
+  // La table ne défile jamais : seules la roulette et les fenêtres de dialogue suivent le doigt.
+  const freeze = (e: TouchEvent) => {
+    if (e.cancelable && !(e.target as Element).closest?.('.wheel, dialog')) e.preventDefault();
+  };
+  document.documentElement.classList.add('frozen');
+  document.addEventListener('touchmove', freeze, { passive: false });
+
   const leave = () => {
     closed = true;
+    document.documentElement.classList.remove('frozen');
+    document.removeEventListener('touchmove', freeze);
     setPlaying(false);
     session.stop();
     quit();
@@ -382,60 +392,37 @@ export function tableScreen(root: HTMLElement, session: Session, quit: () => voi
     },
   };
 
-  /** Tout est visible d'un coup : montant réglable au-dessus, trois boutons toujours à la même place. */
-  function showActions(pick: (a: Action) => void): void {
+  /** Trois zones séparées : se coucher et suivre à gauche, la roulette au centre, miser à droite. */
+  function showActions(choose: (a: Action) => void): void {
     const hand = session.hand!;
     const legal = hand.legal();
     const { stack } = hand.seats[hand.toAct!];
     const { raise } = legal;
+    // Un appui parti juste avant l'apparition des boutons ne doit rien décider.
+    const since = performance.now();
+    const pick = (a: Action) => { if (performance.now() - since > 300) choose(a); };
 
-    const button = (cls: string, label: string, amount: number | null, onclick: () => void) =>
-      h('button', { class: `btn ${cls}`, onclick }, h('span', {}, label), amount !== null && h('strong', {}, formatChips(amount)));
-
-    const actions = h('div', { class: 'actions' },
-      !legal.canCheck && button('fold', 'Se coucher', null, () => pick({ type: 'fold' })),
+    const pad = h('div', { class: raise ? 'pad' : 'pad duo' },
       legal.canCheck
-        ? button('call', 'Parole', null, () => pick({ type: 'check' }))
-        : button('call', legal.callAmount === stack ? 'Tapis' : 'Suivre', legal.callAmount, () => pick({ type: 'call' })));
+        ? h('button', { class: 'btn call whole', onclick: () => pick({ type: 'check' }) }, 'Parole')
+        : h('button', { class: 'btn call', onclick: () => pick({ type: 'call' }) },
+          h('span', {}, legal.callAmount === stack ? 'Tapis' : 'Suivre'), h('strong', {}, formatChips(legal.callAmount))),
+      !legal.canCheck && h('button', { class: 'btn fold', onclick: () => pick({ type: 'fold' }) }, 'Se coucher'));
 
-    if (!raise) {
-      controls.replaceChildren(h('p', { class: 'status-line', role: 'status' }, 'À toi de jouer'), actions);
-      return;
+    if (raise) {
+      let to = raise.min;
+      const verb = h('span', {});
+      const amount = h('strong', {});
+      // Une relance « au pot » compte d'abord le montant à suivre.
+      const potTo = (f: number) => hand.currentBet + f * (hand.pot + legal.callAmount);
+      const drum = wheel(raiseSizes(raise.min, raise.max, Math.max(1, hand.smallBlind), potTo(0.5), potTo(1)), (s) => {
+        to = s.to;
+        verb.textContent = to === raise.max ? 'Tapis' : hand.currentBet ? 'Relancer à' : 'Miser';
+        amount.textContent = formatChips(to);
+      });
+      pad.append(drum, h('button', { class: 'btn raise', onclick: () => pick({ type: 'raise', to }) }, verb, amount));
     }
-
-    let to = raise.min;
-    const verb = h('span', {});
-    const amount = h('strong', {});
-    actions.append(h('button', { class: 'btn raise', onclick: () => pick({ type: 'raise', to }) }, verb, amount));
-
-    const step = Math.max(1, hand.smallBlind);
-    const range = h('input', { type: 'range', min: 0, max: Math.ceil((raise.max - raise.min) / step), step: 1, value: 0, 'aria-label': 'Montant' });
-    // Une relance « au pot » compte d'abord le montant à suivre.
-    const potTo = (f: number) => hand.currentBet + f * (hand.pot + legal.callAmount);
-    const presets = ([['Min', raise.min], ['½ pot', potTo(0.5)], ['Pot', potTo(1)], ['Tapis', raise.max]] as const)
-      .map(([label, v]) => ({ v: Math.min(raise.max, Math.max(raise.min, Math.round(v))), label }))
-      .map(({ v, label }) => ({ v, el: h('button', { class: 'preset', onclick: () => set(v) }, label) }));
-    const less = h('button', { class: 'step', 'aria-label': 'Miser moins', onclick: () => set(to - step) }, '−');
-    const more = h('button', { class: 'step', 'aria-label': 'Miser plus', onclick: () => set(to + step) }, '+');
-    const set = (v: number) => {
-      to = Math.min(raise.max, Math.max(raise.min, Math.round(v)));
-      const max = Number(range.max);
-      range.value = String(to === raise.max ? max : Math.round((to - raise.min) / step));
-      range.style.setProperty('--fill', `${max ? (100 * Number(range.value)) / max : 100}%`);
-      range.setAttribute('aria-valuetext', formatChips(to));
-      verb.textContent = to === raise.max ? 'Tapis' : hand.currentBet ? 'Relancer à' : 'Miser';
-      amount.textContent = formatChips(to);
-      less.disabled = to === raise.min;
-      more.disabled = to === raise.max;
-      const active = presets.find((p) => p.v === to);
-      for (const p of presets) p.el.setAttribute('aria-pressed', String(p === active));
-    };
-    range.addEventListener('input', () => set(raise.min + Number(range.value) * step));
-    set(raise.min);
-    controls.replaceChildren(
-      h('div', { class: 'presets' }, ...presets.map((p) => p.el)),
-      h('div', { class: 'sizer' }, less, range, more),
-      actions);
+    controls.replaceChildren(pad);
   }
 
   const summary = () => {

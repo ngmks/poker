@@ -20,6 +20,11 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--night); -webkit-text-size-adjust: 100%; }
+/* Pendant la partie, la page est figée : ni défilement, ni rebond, ni zoom. */
+html { overscroll-behavior: none; }
+.frozen, .frozen body { width: 100%; height: 100dvh; overflow: hidden; }
+.frozen body { position: fixed; top: 0; left: 0; }
+.frozen .table { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 body { margin: 0; color: var(--ivory); font: 500 17px/1.4 var(--ui); -webkit-tap-highlight-color: transparent; overflow-x: clip; }
 h1, h2, p, ul, ol { margin: 0; padding: 0; }
 ul { list-style: none; }
@@ -226,25 +231,32 @@ input::placeholder { color: #b0938a; }
 .pot-chips { min-width: var(--chip); }
 .flying { position: absolute; z-index: 6; margin: calc(var(--u) * -11) 0 0 calc(var(--u) * -11); --chip: calc(var(--u) * 22); pointer-events: none; }
 
-/* Commandes : hauteur fixe, pour que la table ne bouge jamais */
-.controls { display: grid; align-content: end; gap: 8px; width: 100%; max-width: 620px; height: 172px; margin: 0 auto; padding: 4px 14px 14px; }
-.actions { display: flex; gap: 8px; }
-.actions .btn { flex: 1 1 0; display: grid; place-content: center; justify-items: center; min-width: 0; min-height: 58px; padding: 4px 6px; font-size: 17px; line-height: 1.12; white-space: nowrap; }
-.actions .btn strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.preset { min-height: 40px; padding: 0; border: 0; border-radius: 10px; background: rgb(255 235 215 / 0.12); font-weight: 600; font-size: 16px; }
-.preset[aria-pressed='true'] { background: var(--brass); color: var(--ink); }
-.sizer { display: flex; align-items: center; gap: 10px; }
-.step { flex: none; width: 44px; height: 40px; border: 0; border-radius: 10px; background: rgb(255 235 215 / 0.12); font-size: 24px; line-height: 1; }
-.step:disabled { opacity: 0.4; }
-input[type='range'] { flex: 1; min-width: 0; height: 40px; margin: 0; appearance: none; -webkit-appearance: none; background: none; touch-action: none; --track: linear-gradient(90deg, var(--brass) var(--fill, 0%), rgb(0 0 0 / 0.45) var(--fill, 0%)); }
-input[type='range']::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--track); }
-input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; background: var(--track); }
-input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 32px; height: 32px; margin-top: -12px; border-radius: 50%;
-  background: radial-gradient(circle, #b92b34 0 38%, #f8f0df 39% 44%, transparent 45%), repeating-conic-gradient(#f8f0df 0 22deg, #b92b34 22deg 60deg); box-shadow: 0 3px 6px rgb(0 0 0 / 0.5);
+/* Commandes : hauteur fixe, pour que la table ne bouge jamais ; 16 px au moins entre deux cibles */
+.controls { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: 8px; width: 100%; max-width: 560px; height: 190px; margin: 0 auto; padding: 4px 16px 16px; }
+.actions { display: flex; }
+.actions .btn { flex: 1; min-height: 62px; font-size: 19px; }
+.pad { display: grid; grid-template: 'call drum raise' 1fr 'fold drum raise' 1fr / 1fr 104px 1fr; gap: 16px; height: 168px; }
+.pad .btn { display: grid; place-content: center; justify-items: center; min-width: 0; min-height: 0; padding: 4px 6px; border-radius: 18px; font-size: 18px; line-height: 1.12; white-space: nowrap; }
+.pad .btn strong { font-size: 23px; font-variant-numeric: tabular-nums; }
+.pad .call { grid-area: call; }
+.pad .fold { grid-area: fold; }
+.pad .raise { grid-area: raise; }
+.pad .whole { grid-row: 1 / 3; }
+.pad.duo { grid-template: 'fold call' 1fr / 1fr 1fr; align-content: end; height: 120px; }
+.pad.duo .whole { grid-area: 1 / 1 / 2 / 3; }
+
+/* Roulette : un cylindre dont la ligne du milieu est la mise choisie */
+.drum { grid-area: drum; position: relative; min-height: 0; overflow: hidden; border-radius: 18px; background: linear-gradient(#0e0507, #43211f 30%, #5a302a 50%, #43211f 70%, #0e0507); box-shadow: inset 0 0 0 1.5px rgb(220 177 106 / 0.5), 0 3px 0 rgb(0 0 0 / 0.35); }
+.drum::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 23px); height: 46px; border-block: 2px solid var(--brass); background: rgb(220 177 106 / 0.16); pointer-events: none; }
+.wheel {
+  height: 100%; padding: calc(84px - 23px) 0; overflow-y: scroll; overscroll-behavior: contain; scroll-snap-type: y mandatory; touch-action: pan-y; scrollbar-width: none; cursor: ns-resize; outline-offset: -4px;
+  -webkit-mask: linear-gradient(transparent, #000 32% 68%, transparent); mask: linear-gradient(transparent, #000 32% 68%, transparent);
 }
-input[type='range']::-moz-range-thumb { width: 30px; height: 30px; border: 4px dashed #f8f0df; border-radius: 50%; background: #b92b34; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel span { display: grid; place-content: center; justify-items: center; height: 46px; scroll-snap-align: center; line-height: 1; user-select: none; -webkit-user-select: none; }
+.wheel b { font-size: 19px; font-variant-numeric: tabular-nums; transition: scale 0.12s; }
+.wheel .on b { scale: 1.18; }
+.wheel small { margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--brass); }
 .status-line { align-self: center; min-height: 1.4em; text-align: center; color: var(--soft); }
 .headline { margin-bottom: 6px; text-align: center; text-wrap: balance; font: 400 23px/1.15 var(--display); animation: rise 0.4s ease-out; }
 
@@ -275,18 +287,16 @@ input[type='range']::-moz-range-thumb { width: 30px; height: 30px; border: 4px d
 @media (min-aspect-ratio: 1/1) and (max-height: 560px) {
   .table { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 250px; }
   .topbar { grid-column: 1 / 3; }
-  .controls { grid-template-columns: minmax(0, 1fr); height: auto; align-content: center; padding-left: 0; }
-  .actions { flex-direction: column-reverse; }
-  .actions .btn { flex: none; min-height: 48px; grid-auto-flow: column; gap: 6px; align-items: baseline; }
-  .presets { grid-template-columns: 1fr 1fr; }
+  .controls { height: auto; align-content: center; padding-left: 0; }
+  .pad { grid-template: 'drum raise' 168px 'fold call' 60px / 1fr 1fr; height: auto; }
+  .pad .whole { grid-area: 2 / 1 / 3 / 3; }
   .poster h1 { font-size: 56px; bottom: 2%; }
   .props { --w: 40px; --chip: 24px; }
   .lobby { grid-template-columns: 1fr 1fr; }
 }
 /* Petits téléphones */
 @media (max-aspect-ratio: 1/1) and (max-height: 620px) {
-  .controls { height: 156px; gap: 5px; padding-bottom: 8px; }
-  .actions .btn { min-height: 52px; }
+  .controls { height: 180px; padding-bottom: 8px; }
 }
 
 dialog { width: min(92vw, 440px); max-height: 80dvh; overflow: auto; padding: 22px; border: 0; border-radius: 20px; background: linear-gradient(#fffaf0, #f0e4cd); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / 0.6); }
