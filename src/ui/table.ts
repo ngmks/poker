@@ -2,13 +2,14 @@ import { RelayFailure } from '../ai/relay';
 import { cardLabel, type Card } from '../engine/cards';
 import { bestFive, describe, evaluate } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
-import type { Table, TableView } from '../session';
+import type { Standing, Table, TableView } from '../session';
 import { setPlaying } from '../update';
 import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { helpDialog } from './help';
 import { cardEl, chipsEl, miniEl, reveal } from './pieces';
+import { ordinal, standingsDialog } from './standings';
 import { raiseSizes, wheel } from './wheel';
 
 /** Places autour de la table, dans le sens du jeu, selon le nombre d'adversaires (voir style.css). */
@@ -59,6 +60,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   // Dans l'ordre du jeu, à partir de soi : chacun se voit en bas de la table.
   const first = session.players.findIndex((p) => p.id === HUMAN);
   const players = [...session.players.slice(first), ...session.players.slice(0, first)];
+  const lineup = session.players.map((p) => p.id).join();
   const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
   const seats: Record<string, Seat> = {};
   const spots: Record<string, Spot> = {};
@@ -72,7 +74,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
 
   const rivals = players.slice(1);
   // Entre amis, tout le monde voit les mêmes visages : ils sont choisis dans l'ordre commun de la table.
-  const faces = session.solo ? rivals : session.players;
+  const faces = session.field ?? (session.solo ? rivals : session.players);
   const chosen = looksFor(faces.map((p) => p.name));
   const looks = rivals.map((p) => chosen[faces.findIndex((f) => f.id === p.id)]);
 
@@ -133,14 +135,15 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   document.addEventListener('touchmove', freeze, { passive: false });
 
   let skipTimer: ReturnType<typeof setTimeout> | undefined;
-  const close = () => {
+  /** `keep` : la partie continue sur un nouvel écran. */
+  const close = (keep = false) => {
     if (closed) return;
     closed = true;
     clearTimeout(skipTimer);
     document.documentElement.classList.remove('frozen');
     document.removeEventListener('touchmove', freeze);
     setPlaying(false);
-    session.stop();
+    if (!keep) session.stop();
   };
   const leave = () => {
     close();
@@ -152,6 +155,17 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     if (answer === 'yes' && !closed) leave();
   };
 
+  const standing = h('button', { class: 'standing', onclick: () => void standingsDialog(session.standing!, HUMAN) });
+  /** Une fois éliminé, ta place se compte sur tous les inscrits. */
+  const total = (now: Standing) => (now.ranks.find((r) => r.id === HUMAN)!.stack ? now.left : now.ranks.length);
+  const renderStanding = () => {
+    const now = session.standing;
+    if (!now) return;
+    const { place } = now.ranks.find((r) => r.id === HUMAN)!;
+    standing.replaceChildren(h('span', {}, now.table), h('strong', {}, `${ordinal(place)} sur ${total(now)}`), h('span', {}, `Moyenne ${formatChips(now.average)}`), h('span', { class: 'more', 'aria-hidden': 'true' }, '›'));
+    standing.setAttribute('aria-label', `${now.table}, ${ordinal(place)} sur ${total(now)} joueurs, tapis moyen ${formatChips(now.average)}. Voir le classement`);
+  };
+
   const banner = h('p', { class: 'notice', role: 'status' });
 
   idle();
@@ -159,7 +173,8 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     h('header', { class: 'topbar' },
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
       h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota,
-      h('button', { class: 'icon help', 'aria-label': 'Ordre des combinaisons', onclick: () => void helpDialog() }, '?')),
+      h('button', { class: 'icon help', 'aria-label': 'Ordre des combinaisons', onclick: () => void helpDialog() }, '?'),
+      !!session.standing && standing),
     stage, controls, banner));
 
   const who = (id: string, you: string, they: string) => (id === HUMAN ? `Tu ${you}` : `${names[id]} ${they}`);
@@ -291,6 +306,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     handNo.textContent = `Main ${session.handNo}`;
     blinds.textContent = `${hand.smallBlind}/${hand.bigBlind}`;
     renderQuota();
+    renderStanding();
     renderPot();
     renderMade();
     lightOn(null);
@@ -501,7 +517,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   /** `last` : le seul joueur qui a encore des jetons. */
   const outcome = () => {
     const alive = session.players.filter((p) => p.stack > 0);
-    const last = alive.length === 1 ? alive[0].id : null;
+    const last = session.over && alive.length === 1 ? alive[0].id : null;
     return { last, won: last === HUMAN, lost: !!seats[HUMAN] && !alive.some((p) => p.id === HUMAN) };
   };
 
@@ -516,7 +532,10 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     const [first] = sorted;
     const best = sorted.filter((w) => w === first || score(w.id) === score(first.id));
     const rest = sorted.filter((w) => !best.includes(w));
-    const end = lost ? ', tu es éliminé' : won || last === first.id ? ' et la partie !' : '';
+    const now = session.standing;
+    const place = now?.ranks.find((r) => r.id === HUMAN)!.place;
+    const end = lost ? (now ? `, tu finis ${ordinal(place!)} sur ${now.ranks.length}` : ', tu es éliminé')
+      : won || last === first.id ? (now ? ' et le tournoi !' : ' et la partie !') : '';
 
     let headline: string;
     if (rest.length) {
@@ -568,6 +587,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
 
   const afterHand = () => new Promise<void>((next) => {
     if (outcome().won) celebrate();
+    renderStanding();
     const go = () => {
       idle();
       next();
@@ -577,9 +597,14 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       void session.waitNext().then(() => { if (!closed) go(); });
       return;
     }
-    const label = !session.over ? 'Main suivante' : session.solo ? 'Nouvelle partie' : 'Revanche';
+    const label = !session.over ? 'Main suivante' : session.standing ? 'Voir le classement' : session.solo ? 'Nouvelle partie' : 'Revanche';
     controls.replaceChildren(verdict(), h('div', { class: 'actions' }, h('button', { class: 'btn raise', onclick: go }, label)));
   });
+
+  if (session.news) {
+    banner.textContent = session.news;
+    setTimeout(() => { banner.textContent = ''; }, 3500);
+  }
 
   void (async () => {
     while (!closed) {
@@ -588,6 +613,16 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       if (closed) return;
       setPlaying(false);
       await afterHand();
+      if (session.over && session.standing) {
+        await standingsDialog(session.standing, HUMAN, true);
+        return leave();
+      }
+      // Tournoi : la table a changé, on en dresse une nouvelle.
+      if (session.field && session.players.map((p) => p.id).join() !== lineup) {
+        close(true);
+        tableScreen(root, session, quit);
+        return;
+      }
       if (!session.over) continue;
       if (session.solo) return leave();
       session.rematch?.();

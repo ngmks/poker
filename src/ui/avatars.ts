@@ -62,6 +62,20 @@ const LOOKS: Record<string, Look> = {
     extra: () => [path('M29 30C42 25 58 25 71 30V37C58 32 42 32 29 37Z', '#9b3344'), path('M34 53C36 64 43 68 50 68S64 64 66 53C60 58 40 58 34 53Z', '#3a221a', { opacity: 0.35 }), line('M43 76V90M57 76V90', '#e9dfcb')],
   },
 };
+/** Autres joueurs de tournoi : mêmes traits, autres couleurs. */
+const recolor = (from: string, skin: string, hair: string, top: string): Look => ({ ...LOOKS[from], skin, hair, top });
+Object.assign(LOOKS, {
+  Camille: recolor('Margot', '#a9704a', '#1d1413', '#c9742f'),
+  Hugo: recolor('Lucien', '#c68a60', '#1f1512', '#2f5d8a'),
+  'Leïla': recolor('Inès', '#f1c9a8', '#a5532a', '#3d7a4e'),
+  Gaspard: recolor('Basile', '#8a5638', '#2a1b16', '#8e2a35'),
+  Awa: recolor('Nour', '#6f4430', '#120c0c', '#2f8f8a'),
+  Octave: recolor('Marius', '#f2cdb0', '#c9b79a', '#27405e'),
+  'Zoé': recolor('Salomé', '#d9a077', '#b23a5a', '#2e6f7a'),
+  Karim: recolor('Théo', '#e3b48e', '#5b3420', '#7a8f4a'),
+  Jeanne: recolor('Margot', '#f6d6bd', '#d8b25a', '#6a3b93'),
+  Sacha: recolor('Inès', '#7d4c33', '#3b2a5c', '#e0c15a'),
+});
 const KEYS = Object.keys(LOOKS);
 
 /** Un visage différent par joueur. Il dépend du nom seul : il ne dit rien du niveau ni du style. */

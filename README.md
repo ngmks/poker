@@ -36,6 +36,12 @@ Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter
 - Si le téléphone demande de réduire les animations, elles sont supprimées.
 - Polices Yeseva One et Barlow Semi Condensed, sous licence OFL (`src/fonts/`), servies par l'app.
 
+## Tournoi
+
+- 18 joueurs, 3 tables de 6, 1 000 jetons chacun ; les blinds montent toutes les 8 mains. En solo seulement.
+- Seule la table du joueur utilise l'IA. À chaque main jouée, les autres tables en jouent une en pilote automatique, sur le téléphone, sans consommer de quota.
+- `src/tournament.ts` place les joueurs, ferme et égalise les tables d'après les [règles Poker TDA 2026](https://www.pokertda.com/view-poker-tda-rules/) (8, 11 et 12). Différence assumée : le bouton saute les places vides, comme dans une partie simple, au lieu du « bouton mort » de la règle 34.
+
 ## Entre amis
 
 - « Inviter des amis » ouvre une table et donne un code de cinq caractères (ou un lien `?table=CODE`). L'invité le saisit dans « Rejoindre une table ». Six joueurs au plus ; les adversaires IA occupent les chaises restantes.
