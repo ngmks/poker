@@ -14,18 +14,19 @@ const title = (tables: number) => (tables === 1 ? 'Finale' : `${tables} tables`)
 export function bracket(now: Standing, me: string, faces: Record<string, string>): HTMLElement {
   const ranks = new Map(now.ranks.map((r) => [r.id, r]));
   const seen = new Set(now.stages.flat().flatMap((t) => t.seats));
-  const box = (name: string, ids: readonly string[], passed: (r: Ranked) => boolean) => h('section', { class: 'game' },
+  const box = (name: string, ids: readonly string[], passed: (r: Ranked) => boolean, moved: Record<string, number> = {}) => h('section', { class: 'game' },
     h('h4', {}, name),
     h('ul', {}, ...ids.map((id) => ranks.get(id)!).sort((a, b) => a.place - b.place).map((r) => {
       const pass = passed(r);
       return h('li', { class: `${r.id === me ? 'me ' : ''}${pass ? 'pass' : r.stack ? '' : 'lost'}` },
         h('span', {}, r.id === me ? 'Toi' : r.name),
-        pass ? h('span', { role: 'img', 'aria-label': 'qualifié' }, '✓') : h('span', {}, r.stack ? formatChips(r.stack) : ordinal(r.place)));
+        pass ? h('span', { role: 'img', 'aria-label': 'qualifié' }, '✓') : h('span', {}, r.stack ? formatChips(r.stack) : ordinal(r.place)),
+        r.id in moved && h('small', {}, `→ table ${moved[r.id]}`));
     })));
 
   const cells: { el: HTMLElement; seats: readonly string[] }[][] = now.stages.map((stage, i) => {
     const next = new Set(now.stages[i + 1]?.flatMap((t) => t.seats));
-    return stage.map((t) => ({ seats: t.seats, el: box(stage.length === 1 ? 'Table finale' : `Table ${t.no}`, t.seats, (r) => next.has(r.id)) }));
+    return stage.map((t) => ({ seats: t.seats, el: box(stage.length === 1 ? 'Table finale' : `Table ${t.no}`, t.seats, (r) => next.has(r.id), t.moved) }));
   });
   const rounds = cells.map((c, i) => ({ name: title(c.length), games: c.map((x) => x.el), live: i === cells.length - 1 }));
   // Éliminés d'avant l'historique (tournoi commencé avec une ancienne version).

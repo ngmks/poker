@@ -29,8 +29,9 @@ describe('places du tournoi', () => {
     // Boutons avancés : b et h. La grosse blind serait d ; à la table 2, h est bouton et i petite blind.
     expect(one.seats).toEqual(['a', 'b', 'c', 'e', 'f']);
     expect(two.seats).toEqual(['g', 'h', 'i', 'd', 'l']);
-    // Historique : d figure à la table 2, avec les éliminés de cette table.
-    expect(tour.stages).toEqual([[{ no: 1, seats: ['a', 'b', 'c', 'e', 'f'] }, { no: 2, seats: ['g', 'h', 'i', 'j', 'k', 'l', 'd'] }]]);
+    // Historique : d reste à sa table de départ, avec sa destination.
+    const start = [{ no: 1, seats: ['a', 'b', 'c', 'd', 'e', 'f'] }, { no: 2, seats: ['g', 'h', 'i', 'j', 'k', 'l'] }];
+    expect(tour.stages).toEqual([[{ ...start[0], moved: { d: 2 } }, start[1]]]);
   });
 
   it('ferme une table dès que les autres suffisent, sans asseoir personne entre le bouton et la petite blind', () => {
@@ -98,6 +99,7 @@ describe('tournoi complet', () => {
       expect(end.left).toBe(1);
       const met = end.stages.map((x) => x.flatMap((t) => t.seats));
       expect(met[0].length).toBe(FIELD);
+      for (const x of end.stages) expect(Math.max(...x.map((t) => t.seats.length)) - Math.min(...x.map((t) => t.seats.length))).toBeLessThan(2);
       expect(end.stages.at(-1)!.length).toBe(1);
       for (const [i, x] of met.entries()) {
         expect(new Set(x).size).toBe(x.length);

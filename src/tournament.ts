@@ -17,13 +17,15 @@ export interface Tour {
   tables: TourTable[];
   /** Joueurs éliminés, du premier sorti au dernier. */
   out: string[];
-  /** Historique : une étape tant que le nombre de tables ne change pas. Chacun y figure à la dernière table où il a joué. */
+  /** Historique : une étape tant que le nombre de tables ne change pas. Chacun y figure à la table où il l'a commencée. */
   stages: Seating[][];
 }
 
 export interface Seating {
   no: number;
   seats: string[];
+  /** Joueurs partis équilibrer une autre table pendant l'étape, et le numéro de celle-ci. */
+  moved?: Record<string, number>;
 }
 export const snapshot = (tables: readonly TourTable[]): Seating[] => tables.map(({ no, seats }) => ({ no, seats: [...seats] }));
 
@@ -65,13 +67,12 @@ export function settleTour(tour: Tour, stackOf: (id: string) => number, before: 
     tour.stages.push(snapshot(tour.tables));
     return;
   }
-  // Joueur déplacé pour égaliser : il suit sa nouvelle table dans l'historique.
+  // Joueur déplacé pour égaliser : il reste à sa table de départ dans l'historique, avec sa destination.
   for (const { no, seats } of tour.tables) {
     for (const id of seats) {
       const from = stage.find((t) => t.seats.includes(id))!;
-      if (from.no === no) continue;
-      from.seats = from.seats.filter((x) => x !== id);
-      stage.find((t) => t.no === no)!.seats.push(id);
+      if (from.no !== no) (from.moved ??= {})[id] = no;
+      else if (from.moved) delete from.moved[id];
     }
   }
 }

@@ -192,8 +192,9 @@ dialog.cup { width: min(100vw, 900px); max-width: none; height: var(--screen, 10
 .games { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
 .game { overflow: hidden; border-radius: 12px; background: linear-gradient(#fffaf0, #f0e4cd); color: var(--ink); box-shadow: 0 3px 8px rgb(0 0 0 / 0.35); font-size: 15px; line-height: 1.2; }
 .game h4 { margin: 0; padding: 4px 10px; background: var(--wood); color: var(--brass); font-size: 14px; font-weight: 700; }
-.game li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.game li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 3px 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.game li span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game small { flex: 1 0 100%; margin-top: -2px; font-size: 13px; font-weight: 500; }
 .game .lost { font-weight: 500; color: #79605a; }
 .game .lost span:first-child { text-decoration: line-through; }
 .game .me { background: rgb(220 177 106 / 0.5); }
@@ -387,7 +388,8 @@ dialog.cup { width: min(100vw, 900px); max-width: none; height: var(--screen, 10
 dialog { width: min(92vw, 440px); max-height: 80dvh; overflow: auto; padding: 22px; border: 0; border-radius: 20px; background: linear-gradient(#fffaf0, #f0e4cd); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / 0.6); }
 dialog[open] { animation: rise 0.25s ease-out; }
 dialog::backdrop { background: rgb(15 5 8 / 0.7); }
-dialog h2 { margin-bottom: 12px; outline: none; }
+dialog h2 { margin-bottom: 12px; }
+dialog h2:focus-visible { outline: none; }
 dialog p + p { margin-top: 8px; }
 dialog ol + p { margin-top: 16px; }
 dialog .btn:not(.primary) { background: #dccbb0; color: var(--ink); }
