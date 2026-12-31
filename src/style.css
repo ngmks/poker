@@ -173,6 +173,7 @@ input::placeholder { color: #b0938a; }
 .standings { position: relative; display: grid; max-height: 50dvh; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
 .standings li { display: grid; grid-template-columns: 3.2ch 1fr auto; gap: 10px; padding: 7px 10px; border-bottom: 1px solid rgb(36 19 22 / 0.14); font-variant-numeric: tabular-nums; }
 .standings .me { border-radius: 10px; background: rgb(220 177 106 / 0.45); font-weight: 700; }
+.standings-state { margin-bottom: 10px; font-weight: 600; }
 .standings .gone { opacity: 0.68; }
 
 /* Tout est mesuré en « --u », l'unité qui fait tenir la scène dans l'espace disponible. */

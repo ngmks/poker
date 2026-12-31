@@ -84,6 +84,8 @@ export interface Table {
   readonly field?: readonly PublicPlayer[];
   /** Tournoi : ce qui a changé à ta table depuis la dernière main. */
   readonly news?: string;
+  /** Tournoi, une fois éliminé : fait jouer une main aux tables restantes. Renvoie false quand il ne reste qu'un joueur. */
+  playOn?(): boolean;
   waitNext?(): Promise<void>;
   playHand(view: TableView): Promise<void>;
   rematch?(): void;
@@ -317,9 +319,17 @@ export class Session implements Table {
     }
   }
 
+  playOn(): boolean {
+    const { game } = this;
+    if (!game.tour || this.player(HUMAN).stack || this.standing!.left < 2) return false;
+    game.handNo++;
+    this.advance(game.tour, Object.fromEntries(game.players.map((p) => [p.id, p.stack])));
+    return this.standing!.left > 1;
+  }
+
   /** Tournoi : les autres tables jouent la même main en pilote automatique, sans toucher au quota, puis tout le monde se replace. */
   private advance(tour: Tour, before: Record<string, number>): void {
-    const mine = this.table!;
+    const mine = this.table;
     const [sb, bb] = this.blinds;
     for (const t of tour.tables) {
       if (t === mine) continue;
@@ -328,7 +338,7 @@ export class Session implements Table {
       while (!hand.finished) hand.act(autopilot(hand, seated[hand.toAct!].spec!));
       hand.seats.forEach((s, i) => (seated[i].stack = s.stack));
     }
-    const known = new Set(mine.seats);
+    const known = new Set(mine?.seats);
     const wasFinal = tour.tables.length === 1;
     settleTour(tour, (id) => this.player(id).stack, before, HUMAN);
 

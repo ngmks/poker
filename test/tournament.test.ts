@@ -87,6 +87,14 @@ describe('tournoi complet', () => {
       const mine = session.standing!.ranks.find((r) => r.id === HUMAN)!;
       expect(mine.stack ? mine.place === 1 : mine.place > session.standing!.left).toBe(true);
       expect(loadGame()).toBeNull();
+
+      // Éliminé : le tournoi va jusqu'au vainqueur, sans changer la place obtenue.
+      while (session.playOn());
+      const end = session.standing!;
+      expect(end.left).toBe(1);
+      expect(end.ranks[0].stack).toBe(FIELD * 1000);
+      expect(end.ranks.map((r) => r.place)).toEqual(Array.from({ length: FIELD }, (_, i) => i + 1));
+      expect(end.ranks.find((r) => r.id === HUMAN)!.place).toBe(mine.place);
     }
   });
 });
