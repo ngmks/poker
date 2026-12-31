@@ -26,7 +26,7 @@ export async function finalDialog(session: Table, me: string): Promise<void> {
   const list = h('ol', { class: 'standings', role: 'list' });
   const show = () => {
     const now = session.standing!;
-    state.textContent = now.left > 1 ? `Le tournoi continue : main ${session.handNo}, ${now.left} joueurs en jeu`
+    state.textContent = now.left > 1 ? `Le tournoi continue : ${now.left} joueurs`
       : place === 1 ? 'Tu as tous les jetons.' : `${now.ranks[0].name} gagne le tournoi.`;
     const at = list.scrollTop;
     list.replaceChildren(...rows(now, me));
