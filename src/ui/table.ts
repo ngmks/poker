@@ -155,7 +155,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     if (answer === 'yes' && !closed) leave();
   };
 
-  const standing = h('button', { class: 'standing', onclick: () => void standingsDialog(session.standing!, HUMAN) });
+  const standing = h('button', { class: 'standing', onclick: () => void standingsDialog(session, HUMAN) });
   /** Une fois éliminé, ta place se compte sur tous les inscrits. */
   const total = (now: Standing) => (now.ranks.find((r) => r.id === HUMAN)!.stack ? now.left : now.ranks.length);
   const renderStanding = () => {
