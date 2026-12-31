@@ -47,11 +47,11 @@ export function setupScreen(root: HTMLElement, go: {
       go.play(newGame(human, opponents(), demo));
     };
     /** Tes adversaires habituels sont inscrits, d'autres joueurs complètent le tournoi. */
-    const enter = () => {
+    const enter = (demo: boolean) => {
       const known = opponents();
       const others = TOURNAMENT_NAMES.filter((n) => !known.includes(n) && n !== human);
       clearGame();
-      go.play(newTournament(human, [...known, ...others].slice(0, FIELD - 1), !connected));
+      go.play(newTournament(human, [...known, ...others].slice(0, FIELD - 1), demo));
     };
     const canResume = saved && (saved.demo || connected || isShared(saved));
     const invite = lastInvite();
@@ -71,7 +71,11 @@ export function setupScreen(root: HTMLElement, go: {
         h('div', { class: 'guests' },
           h('h2', {}, 'Tournoi'),
           h('p', { class: 'hint' }, `${FIELD} joueurs, ${TABLES} tables de ${CHAIRS}. Les tables se regroupent jusqu’à la finale.`),
-          h('button', { class: 'btn', onclick: enter }, connected ? 'Commencer un tournoi' : 'Commencer un tournoi sans IA')),
+          connected
+            ? h('div', { class: 'duo' },
+              h('button', { class: 'btn', onclick: () => enter(false) }, 'Tournoi avec IA'),
+              h('button', { class: 'btn', onclick: () => enter(true) }, 'Tournoi sans IA'))
+            : h('button', { class: 'btn', onclick: () => enter(true) }, 'Tournoi sans IA')),
         h('div', { class: 'guests' },
           h('h2', {}, 'À ta table ce soir'),
           h('p', { class: 'hint' }, 'Niveau et style tirés au sort à chaque partie. À toi de les deviner.'),
