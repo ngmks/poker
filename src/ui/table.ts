@@ -9,7 +9,7 @@ import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { helpDialog } from './help';
 import { cardEl, chipsEl, miniEl, reveal } from './pieces';
-import { ordinal, standingsDialog } from './standings';
+import { finalDialog, ordinal, standingsDialog } from './standings';
 import { raiseSizes, wheel } from './wheel';
 
 /** Places autour de la table, dans le sens du jeu, selon le nombre d'adversaires (voir style.css). */
@@ -614,7 +614,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       setPlaying(false);
       await afterHand();
       if (session.over && session.standing) {
-        await standingsDialog(session.standing, HUMAN, true);
+        await finalDialog(session, HUMAN);
         return leave();
       }
       // Tournoi : la table a changé, on en dresse une nouvelle.
