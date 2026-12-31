@@ -7,11 +7,14 @@ import { randomInt, type Card } from './engine/cards';
 import { Hand, type Action, type HandEvent, type Legal } from './engine/hand';
 import type { PublicPlayer } from './net/protocol';
 import type { Guest, Room } from './net/room';
+import { nextAlive, openTour, settleTour, type Tour, type TourTable } from './tournament';
 
 export const HUMAN = 'moi';
 export const START_STACK = 1000;
 const LEVEL_EVERY = 8;
 const BLINDS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [200, 400], [400, 800]];
+/** Un tournoi réunit trois fois plus de jetons : les blinds montent plus haut. */
+const TOUR_BLINDS = [...BLINDS, [600, 1200], [1000, 2000], [2000, 4000]];
 
 export interface PlayerState {
   id: string;
@@ -33,6 +36,20 @@ export interface SavedGame {
   habits?: HabitBook;
   /** Code de la table, pour une partie entre amis. */
   room?: string;
+  /** Tables et éliminés, pour un tournoi ; `players` réunit alors tous les inscrits. */
+  tour?: Tour;
+}
+
+/** Un inscrit au classement : `place` tient compte des tapis, puis de l'ordre des éliminations. */
+export interface Ranked extends PublicPlayer {
+  place: number;
+}
+export interface Standing {
+  /** Du premier au dernier. */
+  ranks: Ranked[];
+  left: number;
+  average: number;
+  table: string;
 }
 
 /** Ce que l'écran a besoin de savoir de la main. */
@@ -62,6 +79,11 @@ export interface Table {
   readonly leaveText: string;
   /** Nom de l'organisateur, s'il lance les mains à ta place ; `waitNext` attend alors la suivante. */
   readonly host?: string;
+  /** Tournoi : classement en direct, et tous les adversaires inscrits, pour que chacun garde son visage. */
+  readonly standing?: Standing;
+  readonly field?: readonly PublicPlayer[];
+  /** Tournoi : ce qui a changé à ta table depuis la dernière main. */
+  readonly news?: string;
   waitNext?(): Promise<void>;
   playHand(view: TableView): Promise<void>;
   rematch?(): void;
@@ -87,7 +109,8 @@ export function loadGame(): SavedGame | null {
   try {
     const g = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as SavedGame | null;
     const ok = g?.version === 1 && g.players.length > 1
-      && g.players.every((p) => Number.isInteger(p.stack) && (p.id === HUMAN || typeof p.token === 'string' || (p.spec && p.spec.level in LEVELS && p.spec.style in STYLES)));
+      && g.players.every((p) => Number.isInteger(p.stack) && (p.id === HUMAN || typeof p.token === 'string' || (p.spec && p.spec.level in LEVELS && p.spec.style in STYLES)))
+      && (!g.tour || g.tour.tables.some((t) => t.seats.includes(HUMAN)));
     return ok ? g : null;
   } catch {
     return null;
@@ -121,8 +144,15 @@ export function newGame(humanName: string, opponents: string[], demo: boolean, g
   return { version: 1, demo, ...(room && { room }), players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
 }
 
+/** Tournoi en solo : `names` contient tous les adversaires. */
+export function newTournament(humanName: string, names: string[], demo: boolean): SavedGame {
+  const game = newGame(humanName, names, demo);
+  return { ...game, tour: openTour(game.players.map((p) => p.id)) };
+}
+
 export class Session implements Table {
   readonly me = HUMAN;
+  news = '';
   hand: Hand | null = null;
   /** Consommation du jour, telle que rapportée par le relais. */
   quota: Quota | null = null;
@@ -134,11 +164,37 @@ export class Session implements Table {
   }
 
   get alive(): PlayerState[] {
-    return this.game.players.filter((p) => p.stack > 0);
+    return this.seats.filter((p) => p.stack > 0);
+  }
+  /** Les joueurs de ta table. */
+  private get seats(): PlayerState[] {
+    return this.table ? this.table.seats.map((id) => this.player(id)) : this.game.players;
+  }
+  private get table(): TourTable | undefined {
+    return this.game.tour?.tables.find((t) => t.seats.includes(HUMAN));
+  }
+  private player(id: string): PlayerState {
+    return this.game.players.find((p) => p.id === id)!;
   }
   /** Sans les niveaux, styles ni secrets : c'est aussi ce que reçoivent les invités. */
   get players(): PublicPlayer[] {
-    return this.game.players.map(({ id, name, stack }) => ({ id, name, stack }));
+    return this.seats.map(({ id, name, stack }) => ({ id, name, stack }));
+  }
+  get field(): PublicPlayer[] | undefined {
+    return this.game.tour && this.game.players.filter((p) => p.id !== HUMAN).map(({ id, name, stack }) => ({ id, name, stack }));
+  }
+  get standing(): Standing | undefined {
+    const { tour, players } = this.game;
+    if (!tour) return undefined;
+    const alive = players.filter((p) => p.stack > 0).sort((a, b) => b.stack - a.stack);
+    const order = [...alive, ...[...tour.out].reverse().map((id) => this.player(id))];
+    return {
+      // À tapis égal, même place.
+      ranks: order.map(({ id, name, stack }, i) => ({ id, name, stack, place: stack ? 1 + alive.findIndex((p) => p.stack === stack) : i + 1 })),
+      left: alive.length,
+      average: Math.round((players.length * START_STACK) / alive.length),
+      table: tour.tables.length === 1 ? 'Table finale' : this.table ? `Table ${this.table.no}` : '',
+    };
   }
   get handNo(): number {
     return this.game.handNo;
@@ -157,10 +213,12 @@ export class Session implements Table {
   }
   get blinds(): number[] {
     const step = Math.floor(Math.max(0, this.game.handNo - 1) / LEVEL_EVERY);
-    return BLINDS[Math.min(step, BLINDS.length - 1)];
+    const scale = this.game.tour ? TOUR_BLINDS : BLINDS;
+    return scale[Math.min(step, scale.length - 1)];
   }
   /** La partie s'arrête quand il reste un seul joueur, ou plus aucun humain. */
   get over(): boolean {
+    if (this.game.tour) return !this.player(HUMAN).stack || this.game.players.filter((p) => p.stack > 0).length === 1;
     return this.alive.length === 1 || !this.alive.some((p) => !p.spec);
   }
 
@@ -190,7 +248,7 @@ export class Session implements Table {
     game.handNo++;
     const seated = this.alive;
     const [sb, bb] = this.blinds;
-    const button = seated.findIndex((p) => p.id === game.buttonId);
+    const button = seated.findIndex((p) => p.id === (this.table ?? game).buttonId);
     const hand = new Hand(seated.map((p) => ({ id: p.id, stack: p.stack })), Math.max(0, button), sb, bb);
     this.hand = hand;
 
@@ -227,9 +285,12 @@ export class Session implements Table {
       for (const e of hand.events.slice(from)) await show(e);
     }
 
+    const before = Object.fromEntries(game.players.map((p) => [p.id, p.stack]));
     hand.seats.forEach((s, i) => (seated[i].stack = s.stack));
     game.habits = observe(game.habits ?? {}, hand);
-    game.buttonId = this.nextButton(game.buttonId);
+    const stackOf = (id: string) => this.player(id).stack;
+    if (game.tour) this.advance(game.tour, before);
+    else game.buttonId = nextAlive(game.players.map((p) => p.id), game.buttonId, stackOf);
     if (this.over) clearGame();
     else this.save();
     this.room?.done(this.players, this.over);
@@ -256,13 +317,27 @@ export class Session implements Table {
     }
   }
 
-  private nextButton(current: string): string {
-    const all = this.game.players;
-    const i = all.findIndex((p) => p.id === current);
-    for (let k = 1; k <= all.length; k++) {
-      const p = all[(i + k) % all.length];
-      if (p.stack > 0) return p.id;
+  /** Tournoi : les autres tables jouent la même main en pilote automatique, sans toucher au quota, puis tout le monde se replace. */
+  private advance(tour: Tour, before: Record<string, number>): void {
+    const mine = this.table!;
+    const [sb, bb] = this.blinds;
+    for (const t of tour.tables) {
+      if (t === mine) continue;
+      const seated = t.seats.map((id) => this.player(id));
+      const hand = new Hand(seated.map((p) => ({ id: p.id, stack: p.stack })), t.seats.indexOf(t.buttonId), sb, bb);
+      while (!hand.finished) hand.act(autopilot(hand, seated[hand.toAct!].spec!));
+      hand.seats.forEach((s, i) => (seated[i].stack = s.stack));
     }
-    return current;
+    const known = new Set(mine.seats);
+    const wasFinal = tour.tables.length === 1;
+    settleTour(tour, (id) => this.player(id).stack, before, HUMAN);
+
+    const now = this.table;
+    const fresh = now?.seats.filter((id) => !known.has(id)).map((id) => this.player(id).name) ?? [];
+    if (!now) this.news = '';
+    else if (tour.tables.length === 1 && !wasFinal) this.news = 'Table finale !';
+    else if (now !== mine) this.news = `Tu passes à la table ${now.no}`;
+    else if (fresh.length) this.news = `${new Intl.ListFormat('fr').format(fresh)} ${fresh.length > 1 ? 'arrivent' : 'arrive'} à ta table`;
+    else this.news = '';
   }
 }

@@ -1,11 +1,12 @@
 import { loadConnection } from '../ai/relay';
-import { clearGame, loadGame, newGame, type SavedGame } from '../session';
+import { clearGame, loadGame, newGame, newTournament, type SavedGame } from '../session';
+import { CHAIRS, FIELD, TABLES } from '../tournament';
 import { versionLabel } from '../update';
 import { looksFor, portrait } from './avatars';
 import { formatChips, h } from './dom';
 import { isShared, lastInvite } from './friends';
 import { cardEl, chipsEl, reveal } from './pieces';
-import { FALLBACK_NAMES as NAMES, loadPrefs, savePrefs } from './prefs';
+import { FALLBACK_NAMES as NAMES, TOURNAMENT_NAMES, loadPrefs, savePrefs } from './prefs';
 
 const MAX_OPPONENTS = 5;
 
@@ -31,16 +32,26 @@ export function setupScreen(root: HTMLElement, go: {
   const draw = () => {
     const connected = loadConnection() !== null;
     const saved = loadGame();
-    const start = (demo: boolean) => {
+    const human = prefs.human.trim() || 'Moi';
+    const opponents = () => {
       const used = new Set<string>();
-      const opponents = prefs.opponents.map((o, i) => {
+      return prefs.opponents.map((o, i) => {
         let name = o.trim() || NAMES[i];
         while (used.has(name)) name += ' bis';
         used.add(name);
         return name;
       });
+    };
+    const start = (demo: boolean) => {
       clearGame();
-      go.play(newGame(prefs.human.trim() || 'Moi', opponents, demo));
+      go.play(newGame(human, opponents(), demo));
+    };
+    /** Tes adversaires habituels sont inscrits, d'autres joueurs complètent le tournoi. */
+    const enter = () => {
+      const known = opponents();
+      const others = TOURNAMENT_NAMES.filter((n) => !known.includes(n) && n !== human);
+      clearGame();
+      go.play(newTournament(human, [...known, ...others].slice(0, FIELD - 1), !connected));
     };
     const canResume = saved && (saved.demo || connected || isShared(saved));
     const invite = lastInvite();
@@ -57,6 +68,10 @@ export function setupScreen(root: HTMLElement, go: {
             h('button', { class: 'btn', onclick: () => go.host() }, 'Inviter des amis'),
             h('button', { class: 'btn', onclick: () => go.join() }, 'Rejoindre une table')),
           !!invite && h('button', { class: 'link', onclick: () => go.rejoin(invite) }, `Revenir à la table ${invite}`)),
+        h('div', { class: 'guests' },
+          h('h2', {}, 'Tournoi'),
+          h('p', { class: 'hint' }, `${FIELD} joueurs, ${TABLES} tables de ${CHAIRS}. Les tables se regroupent jusqu’à la finale.`),
+          h('button', { class: 'btn', onclick: enter }, connected ? 'Commencer un tournoi' : 'Commencer un tournoi sans IA')),
         h('div', { class: 'guests' },
           h('h2', {}, 'À ta table ce soir'),
           h('p', { class: 'hint' }, 'Niveau et style tirés au sort à chaque partie. À toi de les deviner.'),
@@ -88,7 +103,7 @@ export function setupScreen(root: HTMLElement, go: {
       h('div', { class: 'start' },
         canResume && h('button', { class: 'btn resume', onclick: () => (isShared(saved) ? go.host(saved) : go.play(saved)) },
           h('span', {}, 'Reprendre'),
-          h('strong', {}, isShared(saved) ? `Table ${saved.room}` : `${formatChips(saved.players[0].stack)} jetons`)),
+          h('strong', {}, isShared(saved) ? `Table ${saved.room}` : `${saved.tour ? 'Tournoi, ' : ''}${formatChips(saved.players[0].stack)} jetons`)),
         connected
           ? h('button', { class: 'btn raise', onclick: () => start(false) }, canResume ? 'Nouvelle partie' : 'S’asseoir à la table')
           : h('button', { class: 'btn raise', onclick: go.connect }, 'Connecter l’IA'))));
