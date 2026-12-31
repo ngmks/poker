@@ -17,7 +17,15 @@ export interface Tour {
   tables: TourTable[];
   /** Joueurs éliminés, du premier sorti au dernier. */
   out: string[];
+  /** Historique : une étape tant que le nombre de tables ne change pas. Chacun y figure à la dernière table où il a joué. */
+  stages: Seating[][];
 }
+
+export interface Seating {
+  no: number;
+  seats: string[];
+}
+export const snapshot = (tables: readonly TourTable[]): Seating[] => tables.map(({ no, seats }) => ({ no, seats: [...seats] }));
 
 type Dice = (n: number) => number;
 
@@ -29,7 +37,7 @@ export function openTour(ids: readonly string[], dice: Dice = randomInt): Tour {
     const seats = Array.from({ length: Math.min(CHAIRS, bag.length) }, draw);
     return { no: i + 1, seats, buttonId: seats[dice(seats.length)] };
   });
-  return { tables, out: [] };
+  return { tables, out: [], stages: [snapshot(tables)] };
 }
 
 /** Joueur suivant qui a encore des jetons, dans le sens du jeu. */
@@ -51,6 +59,24 @@ const bySize = (tables: readonly TourTable[]) => [...tables].sort((a, b) => a.se
  * `before` : tapis au début de la main.
  */
 export function settleTour(tour: Tour, stackOf: (id: string) => number, before: Record<string, number>, favorite: string, dice: Dice = randomInt): void {
+  reseat(tour, stackOf, before, favorite, dice);
+  const stage = tour.stages.at(-1)!;
+  if (stage.length !== tour.tables.length) {
+    tour.stages.push(snapshot(tour.tables));
+    return;
+  }
+  // Joueur déplacé pour égaliser : il suit sa nouvelle table dans l'historique.
+  for (const { no, seats } of tour.tables) {
+    for (const id of seats) {
+      const from = stage.find((t) => t.seats.includes(id))!;
+      if (from.no === no) continue;
+      from.seats = from.seats.filter((x) => x !== id);
+      stage.find((t) => t.no === no)!.seats.push(id);
+    }
+  }
+}
+
+function reseat(tour: Tour, stackOf: (id: string) => number, before: Record<string, number>, favorite: string, dice: Dice): void {
   const busted = tour.tables.flatMap((t) => t.seats).filter((id) => stackOf(id) <= 0);
   // Éliminés pendant la même main : le plus gros tapis de départ finit devant (principe de la règle TDA 22).
   busted.sort((a, b) => before[a] - before[b] || Number(a === favorite) - Number(b === favorite));

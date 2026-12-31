@@ -7,7 +7,7 @@ import { randomInt, type Card } from './engine/cards';
 import { Hand, type Action, type HandEvent, type Legal } from './engine/hand';
 import type { PublicPlayer } from './net/protocol';
 import type { Guest, Room } from './net/room';
-import { nextAlive, openTour, settleTour, type Tour, type TourTable } from './tournament';
+import { nextAlive, openTour, settleTour, snapshot, type Seating, type Tour, type TourTable } from './tournament';
 
 export const HUMAN = 'moi';
 export const START_STACK = 1000;
@@ -50,6 +50,8 @@ export interface Standing {
   left: number;
   average: number;
   table: string;
+  /** Étapes jouées, de la première à celle en cours. */
+  stages: readonly Seating[][];
 }
 
 /** Ce que l'écran a besoin de savoir de la main. */
@@ -113,6 +115,8 @@ export function loadGame(): SavedGame | null {
     const ok = g?.version === 1 && g.players.length > 1
       && g.players.every((p) => Number.isInteger(p.stack) && (p.id === HUMAN || typeof p.token === 'string' || (p.spec && p.spec.level in LEVELS && p.spec.style in STYLES)))
       && (!g.tour || g.tour.tables.some((t) => t.seats.includes(HUMAN)));
+    // Tournoi commencé avant la version 17 : l'historique part des tables actuelles.
+    if (ok && g.tour) g.tour.stages ??= [snapshot(g.tour.tables)];
     return ok ? g : null;
   } catch {
     return null;
@@ -196,6 +200,7 @@ export class Session implements Table {
       left: alive.length,
       average: Math.round((players.length * START_STACK) / alive.length),
       table: tour.tables.length === 1 ? 'Table finale' : this.table ? `Table ${this.table.no}` : '',
+      stages: tour.stages,
     };
   }
   get handNo(): number {

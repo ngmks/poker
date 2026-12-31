@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIELD, nextAlive, openTour, settleTour, type Tour } from '../src/tournament';
+import { FIELD, nextAlive, openTour, settleTour, snapshot, type Tour } from '../src/tournament';
 import { HUMAN, Session, loadGame, newTournament, type TableView } from '../src/session';
 import { looksFor } from '../src/ui/avatars';
 import { TOURNAMENT_NAMES } from '../src/ui/prefs';
 
 const ids = Array.from({ length: FIELD }, (_, i) => `p${i}`);
 const table = (no: number, seats: string[], buttonId = seats[0]) => ({ no, seats, buttonId });
+const tourOf = (...tables: Tour['tables']): Tour => ({ tables, out: [], stages: [snapshot(tables)] });
 const settle = (tour: Tour, stacks: Record<string, number> = {}, before: Record<string, number> = {}) =>
   settleTour(tour, (id) => stacks[id] ?? 1000, before, 'moi');
 
@@ -22,19 +23,22 @@ describe('places du tournoi', () => {
   });
 
   it('égalise : la prochaine grosse blind part et paie la grosse blind à sa nouvelle table', () => {
-    const tour: Tour = { tables: [table(1, ['a', 'b', 'c', 'd', 'e', 'f']), table(2, ['g', 'h', 'i', 'j', 'k', 'l'])], out: [] };
+    const tour = tourOf(table(1, ['a', 'b', 'c', 'd', 'e', 'f']), table(2, ['g', 'h', 'i', 'j', 'k', 'l']));
     settle(tour, { j: 0, k: 0 });
     const [one, two] = tour.tables;
     // Boutons avancés : b et h. La grosse blind serait d ; à la table 2, h est bouton et i petite blind.
     expect(one.seats).toEqual(['a', 'b', 'c', 'e', 'f']);
     expect(two.seats).toEqual(['g', 'h', 'i', 'd', 'l']);
+    // Historique : d figure à la table 2, avec les éliminés de cette table.
+    expect(tour.stages).toEqual([[{ no: 1, seats: ['a', 'b', 'c', 'e', 'f'] }, { no: 2, seats: ['g', 'h', 'i', 'j', 'k', 'l', 'd'] }]]);
   });
 
   it('ferme une table dès que les autres suffisent, sans asseoir personne entre le bouton et la petite blind', () => {
     for (let k = 0; k < 50; k++) {
-      const tour: Tour = { tables: [table(1, ['a', 'b', 'c', 'd']), table(2, ['e', 'f', 'g', 'h']), table(3, ['i', 'j', 'k', 'l', 'm'])], out: [] };
+      const tour = tourOf(table(1, ['a', 'b', 'c', 'd']), table(2, ['e', 'f', 'g', 'h']), table(3, ['i', 'j', 'k', 'l', 'm']));
       settle(tour, { m: 0 });
       expect(tour.tables.map((t) => t.seats.length)).toEqual([6, 6]);
+      expect(tour.stages.map((x) => x.length)).toEqual([3, 2]);
       expect(new Set(tour.tables.flatMap((t) => t.seats)).size).toBe(12);
       for (const t of tour.tables) {
         const small = t.seats[(t.seats.indexOf(t.buttonId) + 1) % 6];
@@ -44,7 +48,7 @@ describe('places du tournoi', () => {
   });
 
   it('éliminés de la même main : le plus gros tapis de départ finit devant', () => {
-    const tour: Tour = { tables: [table(1, ['a', 'b', 'c'])], out: [] };
+    const tour = tourOf(table(1, ['a', 'b', 'c']));
     settle(tour, { a: 0, b: 0 }, { a: 900, b: 300, c: 10 });
     expect(tour.out).toEqual(['b', 'a']);
   });
@@ -92,6 +96,15 @@ describe('tournoi complet', () => {
       while (session.playOn());
       const end = session.standing!;
       expect(end.left).toBe(1);
+      const met = end.stages.map((x) => x.flatMap((t) => t.seats));
+      expect(met[0].length).toBe(FIELD);
+      expect(end.stages.at(-1)!.length).toBe(1);
+      for (const [i, x] of met.entries()) {
+        expect(new Set(x).size).toBe(x.length);
+        // Ceux qui ne passent pas à l'étape suivante sont les moins bien classés.
+        const passed = met[i + 1];
+        if (passed) expect(end.ranks.slice(0, passed.length).map((r) => r.id).sort()).toEqual([...passed].sort());
+      }
       expect(end.ranks[0].stack).toBe(FIELD * 1000);
       expect(end.ranks.map((r) => r.place)).toEqual(Array.from({ length: FIELD }, (_, i) => i + 1));
       expect(end.ranks.find((r) => r.id === HUMAN)!.place).toBe(mine.place);
