@@ -35,6 +35,7 @@ Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter
 - Une carte cachée ne contient pas sa valeur dans la page avant d'être retournée. Le portrait dépend du nom, jamais du niveau ni du style.
 - Si le téléphone demande de réduire les animations, elles sont supprimées.
 - Polices Yeseva One et Barlow Semi Condensed, sous licence OFL (`src/fonts/`), servies par l'app.
+- Pendant une partie, toucher un adversaire permet de lui poser des marqueurs (`src/marks.ts`), gardés par nom sur l'appareil. Ce sont les notes du joueur : l'app ne dit jamais si elles sont justes et ne les envoie nulle part.
 
 ## Tournoi
 
