@@ -159,9 +159,10 @@ async function think(env: Env, raw: string): Promise<VerdictReply> {
   const { reply, quota } = await metered(env, THINKER_MAX_IN * THINKER_IN + THINKER_MAX_OUT * THINKER_OUT, THINKER_SHARE,
     () => env.AI.run(THINKER, { messages: prompt(dilemma), chat_template_kwargs: { enable_thinking: false }, max_tokens: THINKER_MAX_OUT }),
     (u) => u?.prompt_tokens * THINKER_IN + u?.completion_tokens * THINKER_OUT);
-  const verdict = parseVerdict(reply?.choices?.[0]?.message?.content, dilemma);
+  const text = reply?.choices?.[0]?.message?.content;
+  const verdict = parseVerdict(text, dilemma);
   if (!verdict) throw new RelayError(502, 'reponse_invalide', "Le modèle n'a pas donné de décision exploitable.");
-  return { verdict, quota };
+  return { verdict, text, quota };
 }
 
 function toRelayError(e: unknown): RelayError {

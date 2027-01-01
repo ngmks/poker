@@ -9,6 +9,7 @@ import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { helpDialog } from './help';
 import { cardEl, chipsEl, miniEl, reveal } from './pieces';
+import { insightDialog } from './insight';
 import { finalDialog, ordinal, standingsDialog } from './standings';
 import { raiseSizes, wheel } from './wheel';
 
@@ -109,6 +110,18 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       h('div', { class: 'plate' }, h('strong', { class: 'name' }, p.name), stack, rival < 0 && made));
     stage.append(front, seat);
     spots[p.id] = { place, seat, hole, stack, front, chips, amount, last };
+  }
+  let refreshInsight: (() => void) | null = null;
+  const openInsight = async (id: string) => {
+    const { body, refresh } = insightDialog(() => session.insight!(id));
+    refreshInsight = refresh;
+    await dialog(`Dans la tête de ${names[id]}`, [body], [{ label: 'Fermer', value: 'ok', primary: true }]);
+    refreshInsight = null;
+  };
+  if (session.insight && session.solo) {
+    for (const { id, name } of rivals) {
+      spots[id].seat.append(h('button', { type: 'button', class: 'why-btn', 'aria-label': `Voir les décisions de ${name}`, onclick: () => void openInsight(id) }, h('span', {}, 'Décisions')));
+    }
   }
   stage.append(dealer);
 
@@ -432,7 +445,11 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   const view: TableView = {
     async update(event) {
       if (closed) return;
-      if (event) return apply(event);
+      if (event) {
+        await apply(event);
+        refreshInsight?.();
+        return;
+      }
       reset();
       await wait(calm() ? 0 : 350); // le bouton rejoint sa place
     },

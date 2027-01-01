@@ -3,6 +3,7 @@ import { LEVELS, STYLES, type LevelId, type PlayerSpec, type StyleId } from '../
 import { parseDilemma } from '../relay/src/think';
 import { decide, notesOn, pickAction, readSpot, settle } from '../src/ai/agent';
 import { autopilot } from '../src/ai/autopilot';
+import type { Step } from '../src/ai/trace';
 import { improvesBoard, observe, type HabitBook } from '../src/ai/habits';
 import { normalizeUrl } from '../src/ai/relay';
 import { cardCode, parseCards } from '../src/engine/cards';
@@ -231,4 +232,49 @@ it('le carnet retient les bluffs montrés à la river', () => {
   const book = observe({}, hand);
   expect(book.a).toEqual({ hands: 1, played: 1, raised: 1, faced: 0, folded: 0, shown: 1, bluffs: 1 });
   expect(book.b).toEqual({ hands: 1, played: 1, raised: 0, faced: 1, folded: 0, shown: 0, bluffs: 0 });
+});
+
+describe('journal des décisions', () => {
+  const view = { update: async () => {}, askHuman: async () => ({ type: 'call' as const }), thinking() {}, away() {}, onFailure: async () => 'autopilot' as const };
+
+  it('explique chaque coup des adversaires, sans IA', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
+    vi.stubGlobal('setTimeout', (f: () => void) => { queueMicrotask(f); return 0; });
+    const session = new Session(newGame('Moi', ['Margot', 'Hugo'], true), null);
+    await session.playHand({ ...view, askHuman: async () => ({ type: session.hand!.legal().canCheck ? 'check' : 'call' }) });
+    for (const id of ['ia1', 'ia2']) {
+      const { decisions, cards, spec } = session.insight(id)!;
+      const played = session.hand!.events.filter((e) => e.type === 'action' && e.id === id);
+      expect(decisions.map((d) => d.event)).toEqual(played);
+      expect(cards).toHaveLength(2);
+      expect(spec.level in LEVELS).toBe(true);
+      for (const d of decisions) expect(d.steps.map((s) => s.title)).toEqual(expect.arrayContaining(['Joueur sans IA', 'Chances de gagner']));
+    }
+    expect(session.insight('moi')).toBeNull();
+  });
+
+  it('ne montre rien entre amis', async () => {
+    const room = { code: 'ABCDE' } as never;
+    const session = new Session(newGame('Moi', ['Margot'], true, [], 'ABCDE'), null, room);
+    session.hand = new Hand(session.game.players.map(({ id, stack }) => ({ id, stack })), 0, 10, 20);
+    expect(session.insight('ia1')).toBeNull();
+  });
+
+  it('montre les textes échangés avec les modèles', async () => {
+    const quota = { used: 1, limit: 9000 };
+    vi.stubGlobal('fetch', async (u: string) => Response.json(u.endsWith('/reflexion')
+      ? { verdict: { move: 'passive', to: null }, text: 'Je suis.\nACTION: call', quota } : { odds: { fold: 0, passive: 1, raise: 0 }, quota }));
+    const raws = async (raiseTo: number, watched: boolean) => {
+      const hand = newHand();
+      hand.seats[1].cards = parseCards('Ah As');
+      hand.act({ type: 'raise', to: raiseTo });
+      const steps: Step[] = [];
+      await decide(hand, spec('expert', 'serre'), { url: 'https://relais.test', code: 'k' }, signal, {}, watched, (s) => steps.push(s));
+      return steps.flatMap((s) => s.raw ?? []).join('\n');
+    };
+    const thought = await raws(400, true);
+    expect(thought).toMatch(/You: Ah As/);
+    expect(thought).toMatch(/Je suis\.\nACTION: call/);
+    expect(await raws(400, false)).toMatch(/Ah As\. Win \d+%[^]*"passive": 1/);
+  });
 });
