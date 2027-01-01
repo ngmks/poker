@@ -6,7 +6,7 @@ export const TOURNAMENT_NAMES = [...FALLBACK_NAMES, 'Camille', 'Hugo', 'Leïla',
 export interface Prefs {
   /** « Moi » tant que le joueur n'a pas donné son nom. */
   human: string;
-  /** Seulement les noms : niveau et style sont tirés au sort au début de la partie. */
+  /** Seulement les noms : le caractère de chacun vient de src/cast.ts. */
   opponents: string[];
 }
 
