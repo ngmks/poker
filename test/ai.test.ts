@@ -9,7 +9,7 @@ import { cardCode, parseCards } from '../src/engine/cards';
 import { Hand } from '../src/engine/hand';
 import { CAST } from '../src/cast';
 import { newGame, newTournament, Session } from '../src/session';
-import { TOURNAMENT_NAMES } from '../src/ui/prefs';
+import { loadPrefs, TOURNAMENT_NAMES } from '../src/ui/prefs';
 
 const newHand = () => new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
 const spec = (level: LevelId, style: StyleId): PlayerSpec => ({ name: 'Ana', level, style });
@@ -184,6 +184,17 @@ describe('caractère des joueurs', () => {
     expect(specs(TOURNAMENT_NAMES, false)).toEqual(first);
     expect(newTournament('Moi', TOURNAMENT_NAMES.slice(0, 17), true).players.slice(1).map((p) => p.spec)).toEqual(first.slice(0, 17));
     expect(store.size).toBe(0);
+  });
+
+  it('la table choisie est relue sans doublon, sans nom vide et avec cinq adversaires au plus', () => {
+    const load = (opponents: unknown) => {
+      store.set('poker-ia.table', JSON.stringify({ human: 'Moi', opponents }));
+      return loadPrefs().opponents;
+    };
+    expect(load(['Sacha', 'Zoé', 'Papi'])).toEqual(['Sacha', 'Zoé', 'Papi']);
+    expect(load([{ name: 'Awa', level: 'x' }, ' Awa ', ''])).toEqual(['Awa']);
+    expect(load(TOURNAMENT_NAMES)).toEqual(TOURNAMENT_NAMES.slice(0, 5));
+    expect(load(['', ' '])).toHaveLength(3);
   });
 
   it('un nom modifié en reçoit un au hasard, puis le garde, même à la revanche', () => {
