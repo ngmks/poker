@@ -2,6 +2,7 @@ import { STYLES, LEVELS, type PlayerSpec, type Quota } from '../relay/src/roster
 import { decide, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
 import { observe, type HabitBook } from './ai/habits';
+import type { Step } from './ai/trace';
 import { RelayFailure, type Connection } from './ai/relay';
 import { specFor } from './cast';
 import { randomInt, type Card } from './engine/cards';
@@ -55,6 +56,23 @@ export interface Standing {
   stages: readonly Seating[][];
 }
 
+/** Une décision d'un adversaire dans la main en cours, et tout ce qui y a mené. */
+export interface Decision {
+  board: readonly Card[];
+  pot: number;
+  call: number;
+  steps: Step[];
+  event: Extract<HandEvent, { type: 'action' }>;
+}
+/** Tout ce que cache un adversaire. Montré seulement quand le joueur le demande. */
+export interface Insight {
+  spec: PlayerSpec;
+  cards: readonly Card[];
+  decisions: readonly Decision[];
+  /** Noms dans l'ordre des sièges : P1, P2… dans les textes envoyés à Gemma. */
+  seats: readonly string[];
+}
+
 /** Ce que l'écran a besoin de savoir de la main. */
 export interface HandView {
   readonly seats: readonly { id: string; stack: number; total: number; cards: readonly Card[] }[];
@@ -90,6 +108,8 @@ export interface Table {
   /** Tournoi, une fois éliminé : fait jouer une main aux tables restantes. Renvoie false quand il ne reste qu'un joueur. */
   playOn?(): boolean;
   waitNext?(): Promise<void>;
+  /** Absent ou null si cet appareil ne doit pas le savoir : entre amis, ce serait de la triche. */
+  insight?(id: string): Insight | null;
   playHand(view: TableView): Promise<void>;
   rematch?(): void;
   stop(): void;
@@ -156,6 +176,7 @@ export class Session implements Table {
   /** Consommation du jour, telle que rapportée par le relais. */
   quota: Quota | null = null;
   private quotaSpent = false;
+  private decisions: Record<string, Decision[]> = {};
   private abort = new AbortController();
 
   constructor(readonly game: SavedGame, private readonly connection: Connection | null, private readonly room: Room | null = null) {
@@ -222,6 +243,12 @@ export class Session implements Table {
     return this.alive.length === 1 || !this.alive.some((p) => !p.spec);
   }
 
+  insight(id: string): Insight | null {
+    const spec = this.player(id)?.spec;
+    const cards = this.hand?.seats.find((s) => s.id === id)?.cards;
+    return !this.room && spec && cards ? { spec, cards, decisions: this.decisions[id] ?? [], seats: this.hand!.seats.map((s) => this.player(s.id).name) } : null;
+  }
+
   /** Nouvelle partie avec les mêmes joueurs ; les adversaires IA gardent leur caractère. */
   rematch(): void {
     const { game } = this;
@@ -251,6 +278,7 @@ export class Session implements Table {
     const button = seated.findIndex((p) => p.id === (this.table ?? game).buttonId);
     const hand = new Hand(seated.map((p) => ({ id: p.id, stack: p.stack })), Math.max(0, button), sb, bb);
     this.hand = hand;
+    this.decisions = {};
 
     const show = async (e: HandEvent) => {
       this.room?.event(e);
@@ -265,6 +293,8 @@ export class Session implements Table {
       const player = seated[hand.toAct!];
       const from = hand.events.length;
       let action: Action;
+      const steps: Step[] = [];
+      const scene = { board: [...hand.board], pot: hand.pot, call: hand.legal().callAmount };
       if (this.abort.signal.aborted) return;
       this.room?.thinking(player.id);
       if (player.id === HUMAN) {
@@ -275,13 +305,15 @@ export class Session implements Table {
         view.thinking(null);
       } else {
         view.thinking(player.id);
-        const choice = await this.choose(player, hand, view);
+        const choice = await this.choose(player, hand, view, steps);
         view.thinking(null);
         action = choice.action;
         if (choice.quota) this.quota = choice.quota;
       }
       if (this.abort.signal.aborted) return;
       hand.act(action);
+      const event = hand.events[from];
+      if (player.spec && event.type === 'action') (this.decisions[player.id] ??= []).push({ ...scene, steps, event });
       for (const e of hand.events.slice(from)) await show(e);
     }
 
@@ -296,21 +328,24 @@ export class Session implements Table {
     this.room?.done(this.players, this.over);
   }
 
-  private async choose(player: PlayerState, hand: Hand, view: TableView): Promise<Choice> {
-    const auto = (): Choice => ({ action: autopilot(hand, player.spec!) });
+  private async choose(player: PlayerState, hand: Hand, view: TableView, steps: Step[]): Promise<Choice> {
+    const auto = (): Choice => ({ action: autopilot(hand, player.spec!, Math.random, (s) => steps.push(s)) });
     if (this.game.demo || this.quotaSpent) {
+      steps.push({ title: 'Joueur sans IA', lines: [this.game.demo ? 'Partie sans IA : ses règles fixes décident.' : 'Quota du jour épuisé : des règles fixes décident.'] });
       await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
       return auto();
     }
     for (;;) {
       try {
         const watched = hand.live.some((s) => !this.game.players.find((p) => p.id === s.id)!.spec);
-        return await decide(hand, player.spec!, this.connection!, this.abort.signal, this.game.habits, watched);
+        return await decide(hand, player.spec!, this.connection!, this.abort.signal, this.game.habits, watched, (s) => steps.push(s));
       } catch (e) {
         if (this.abort.signal.aborted) return auto();
+        steps.push({ title: 'L’IA n’a pas répondu', lines: [(e as Error).message] });
         if ((await view.onFailure(player.name, e as Error)) === 'autopilot') {
           // Quota épuisé : inutile de reposer la question à chaque coup.
           if (e instanceof RelayFailure && e.code === 'quota') this.quotaSpent = true;
+          steps.push({ title: 'Joueur sans IA', lines: ['Tu as laissé le pilote automatique jouer : des règles fixes décident.'] });
           return auto();
         }
       }

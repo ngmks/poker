@@ -11,7 +11,7 @@ Deux modèles de [Workers AI](https://developers.cloudflare.com/workers-ai/) se 
 - **Coups importants, tant que le joueur humain est dans la main :** [Gemma 4 26B](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) écrit un raisonnement de 50 mots, puis choisit. Il reçoit le caractère et le niveau du joueur, le déroulé de la main et les habitudes observées de chaque adversaire (`src/ai/habits.ts`). Un débutant ne reçoit pas les habitudes. Un coup est important s'il est serré, cher, ou si le pot est déjà gros (`matters` dans `src/ai/agent.ts`).
 - **Autres coups :** [Clef-flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) renvoie une probabilité par action ; le niveau et le style sont appliqués sur le téléphone. Il joue aussi à la place de Gemma si celui-ci échoue ou dépasse 12 secondes.
 
-Le raisonnement ne quitte jamais le relais. L'app corrige les coups absurdes : se coucher alors que la parole est gratuite, coucher une main presque imbattable, miser hors limites.
+Le relais renvoie aussi le texte du raisonnement, montré seulement derrière le bouton « Décisions » (voir Interface). L'app corrige les coups absurdes : se coucher alors que la parole est gratuite, coucher une main presque imbattable, miser hors limites.
 
 Mesures du 30/12/2026 : environ 4 neurones par coup raisonné, 0,5 par coup rapide. Au-delà de 90 % de `DAILY_NEURONS`, tous les coups sont joués par Clef-flash.
 
@@ -33,6 +33,7 @@ Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter
 - `src/ui/table.ts` crée la table une seule fois, puis déplace et met à jour ses éléments : c'est ce qui permet les animations (`src/ui/motion.ts`).
 - Toutes les tailles de la scène sont en `--u` (voir `src/style.css`) : la table tient en entier sur tout écran, sans défilement.
 - Une carte cachée ne contient pas sa valeur dans la page avant d'être retournée. Le portrait dépend du nom, jamais du niveau ni du style.
+- Le bouton « Décisions » sous chaque adversaire (`src/ui/insight.ts`) montre, même pendant la main, tout ce qui a mené à ses coups : cartes, niveau, style, calculs, textes échangés avec le modèle. C'est le seul endroit où l'app les révèle. Il est absent entre amis, où l'organisateur aurait un avantage. Les étapes sont notées là où le calcul se fait (`src/ai/trace.ts`).
 - Si le téléphone demande de réduire les animations, elles sont supprimées.
 - Polices Yeseva One et Barlow Semi Condensed, sous licence OFL (`src/fonts/`), servies par l'app.
 
