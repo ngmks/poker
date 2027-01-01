@@ -78,7 +78,7 @@ export function setupScreen(root: HTMLElement, go: {
             : h('button', { class: 'btn', onclick: () => enter(true) }, 'Tournoi sans IA')),
         h('div', { class: 'guests' },
           h('h2', {}, 'À ta table ce soir'),
-          h('p', { class: 'hint' }, 'Niveau et style tirés au sort à chaque partie. À toi de les deviner.'),
+          h('p', { class: 'hint' }, 'Chacun garde son caractère d’une partie à l’autre : à toi de le deviner. Change un nom, et un inconnu au caractère tiré au sort prend la place.'),
           h('ul', { class: 'roster' }, ...prefs.opponents.map((name, i) => h('li', {},
             h('span', { class: 'avatar' }, portrait(looks[i])),
             h('input', {

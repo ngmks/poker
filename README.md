@@ -1,6 +1,6 @@
 # Poker contre l'IA
 
-PWA de Texas Hold'em sans limite, en jetons fictifs : https://ngmks.github.io/poker/. Chaque adversaire a un niveau et un style tirés au sort au début de la partie et jamais montrés au joueur. Il ne connaît que ses cartes et ce que toute la table a vu.
+PWA de Texas Hold'em sans limite, en jetons fictifs : https://ngmks.github.io/poker/. Chaque adversaire prédéfini a un niveau et un style fixes d'une partie à l'autre (`src/cast.ts`), jamais montrés au joueur. Un nom modifié reçoit un niveau et un style au hasard, puis les garde sur l'appareil. Il ne connaît que ses cartes et ce que toute la table a vu.
 
 « Jouer sans IA » utilise des adversaires programmés.
 

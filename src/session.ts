@@ -1,8 +1,9 @@
-import { STYLES, LEVELS, type LevelId, type PlayerSpec, type Quota, type StyleId } from '../relay/src/roster';
+import { STYLES, LEVELS, type PlayerSpec, type Quota } from '../relay/src/roster';
 import { decide, type Choice } from './ai/agent';
 import { autopilot } from './ai/autopilot';
 import { observe, type HabitBook } from './ai/habits';
 import { RelayFailure, type Connection } from './ai/relay';
+import { specFor } from './cast';
 import { randomInt, type Card } from './engine/cards';
 import { Hand, type Action, type HandEvent, type Legal } from './engine/hand';
 import type { PublicPlayer } from './net/protocol';
@@ -124,11 +125,6 @@ export function loadGame(): SavedGame | null {
 }
 export const clearGame = () => localStorage.removeItem(SAVE_KEY);
 
-const pick = <T extends string>(table: Record<T, unknown>): T => {
-  const keys = Object.keys(table) as T[];
-  return keys[randomInt(keys.length)];
-};
-
 /** Mélange les places autour de la table ; l'organisateur reste en tête de liste. */
 function shuffleSeats(players: PlayerState[]): void {
   for (let i = players.length - 1; i > 1; i--) {
@@ -137,14 +133,11 @@ function shuffleSeats(players: PlayerState[]): void {
   }
 }
 
-/** Niveau et style de chaque adversaire sont tirés au sort à chaque partie, et restent inconnus du joueur. */
-const drawSpec = (name: string): PlayerSpec => ({ name, level: pick<LevelId>(LEVELS), style: pick<StyleId>(STYLES) });
-
 export function newGame(humanName: string, opponents: string[], demo: boolean, guests: Guest[] = [], room?: string): SavedGame {
   const players: PlayerState[] = [
     { id: HUMAN, name: humanName, stack: START_STACK },
     ...guests.map(({ id, name, token }) => ({ id, name, token, stack: START_STACK })),
-    ...opponents.map((name, i) => ({ id: `ia${i + 1}`, name, stack: START_STACK, spec: drawSpec(name) })),
+    ...opponents.map((name, i) => ({ id: `ia${i + 1}`, name, stack: START_STACK, spec: specFor(name) })),
   ];
   if (room) shuffleSeats(players);
   return { version: 1, demo, ...(room && { room }), players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
@@ -229,12 +222,12 @@ export class Session implements Table {
     return this.alive.length === 1 || !this.alive.some((p) => !p.spec);
   }
 
-  /** Nouvelle partie avec les mêmes joueurs ; les adversaires IA changent de caractère. */
+  /** Nouvelle partie avec les mêmes joueurs ; les adversaires IA gardent leur caractère. */
   rematch(): void {
     const { game } = this;
     for (const p of game.players) {
       p.stack = START_STACK;
-      if (p.spec) p.spec = drawSpec(p.name);
+      if (p.spec) p.spec = specFor(p.name);
     }
     game.handNo = 0;
     game.habits = {};

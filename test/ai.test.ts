@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEVELS, STYLES, type LevelId, type PlayerSpec, type StyleId } from '../relay/src/roster';
 import { parseDilemma } from '../relay/src/think';
 import { decide, notesOn, pickAction, readSpot, settle } from '../src/ai/agent';
@@ -7,7 +7,9 @@ import { improvesBoard, observe, type HabitBook } from '../src/ai/habits';
 import { normalizeUrl } from '../src/ai/relay';
 import { cardCode, parseCards } from '../src/engine/cards';
 import { Hand } from '../src/engine/hand';
-import { newGame } from '../src/session';
+import { CAST } from '../src/cast';
+import { newGame, newTournament, Session } from '../src/session';
+import { TOURNAMENT_NAMES } from '../src/ui/prefs';
 
 const newHand = () => new Hand(['a', 'b', 'c'].map((id) => ({ id, stack: 1000 })), 0, 10, 20);
 const spec = (level: LevelId, style: StyleId): PlayerSpec => ({ name: 'Ana', level, style });
@@ -167,12 +169,41 @@ it("l'adresse du relais est réduite à une origine https", () => {
   expect(() => normalizeUrl('http://poker.moi.workers.dev')).toThrow();
 });
 
-it('niveaux et styles sont tirés au sort à chaque partie, avec ou sans IA', () => {
-  for (const demo of [true, false]) {
-    const drawn = Array.from({ length: 60 }, () => newGame('Moi', ['Ana', 'Bob', 'Cam'], demo).players.slice(1).map((p) => p.spec!)).flat();
+describe('caractère des joueurs', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+  });
+  const specs = (names: string[], demo = true) => newGame('Moi', names, demo).players.slice(1).map((p) => p.spec!);
+
+  it('chaque joueur prédéfini a le sien, toujours le même, avec ou sans IA et en tournoi', () => {
+    const first = specs(TOURNAMENT_NAMES);
+    expect(first.map(({ level, style }) => ({ level, style }))).toEqual(TOURNAMENT_NAMES.map((n) => CAST[n]));
+    expect(new Set(first.map((s) => `${s.level} ${s.style}`)).size).toBe(TOURNAMENT_NAMES.length);
+    expect(specs(TOURNAMENT_NAMES, false)).toEqual(first);
+    expect(newTournament('Moi', TOURNAMENT_NAMES.slice(0, 17), true).players.slice(1).map((p) => p.spec)).toEqual(first.slice(0, 17));
+    expect(store.size).toBe(0);
+  });
+
+  it('un nom modifié en reçoit un au hasard, puis le garde, même à la revanche', () => {
+    const names = Array.from({ length: 200 }, (_, i) => `Inconnu ${i}`);
+    const drawn = specs(names);
     expect(new Set(drawn.map((s) => s.level)).size).toBe(4);
     expect(new Set(drawn.map((s) => s.style)).size).toBe(6);
-  }
+    expect(specs(names)).toEqual(drawn);
+    const session = new Session(newGame('Moi', ['Inconnu 1', 'Margot'], true), null);
+    const before = session.game.players.map((p) => p.spec);
+    session.rematch();
+    expect(session.game.players.map((p) => p.spec)).toEqual(before);
+  });
+
+  it('un stockage abîmé ne bloque pas la partie', () => {
+    for (const bad of ['{', 'null', '{"Ana":{"level":"x","style":"serre"}}']) {
+      store.set('poker-ia.caracteres', bad);
+      expect(specs(['Ana'])[0].level in LEVELS).toBe(true);
+    }
+  });
 });
 
 it('le carnet retient les bluffs montrés à la river', () => {
