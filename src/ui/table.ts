@@ -8,6 +8,7 @@ import { looksFor, portrait } from './avatars';
 import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { helpDialog } from './help';
+import { marksButton } from './marks';
 import { cardEl, chipsEl, miniEl, reveal } from './pieces';
 import { insightDialog } from './insight';
 import { finalDialog, ordinal, standingsDialog } from './standings';
@@ -107,7 +108,8 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     const seat = h('article', { class: `seat at-${place}`, 'aria-label': p.name },
       rival >= 0 && h('span', { class: 'avatar' }, portrait(looks[rival])),
       hole,
-      h('div', { class: 'plate' }, h('strong', { class: 'name' }, p.name), stack, rival < 0 && made));
+      h('div', { class: 'plate' }, h('strong', { class: 'name' }, p.name), stack, rival < 0 && made),
+      rival >= 0 && marksButton(p.name));
     stage.append(front, seat);
     spots[p.id] = { place, seat, hole, stack, front, chips, amount, last };
   }
