@@ -6,6 +6,7 @@ import { looksFor, portrait } from './avatars';
 import { formatChips, h } from './dom';
 import { isShared, lastInvite } from './friends';
 import { cardEl, chipsEl, reveal } from './pieces';
+import { settingsButton } from './settings';
 import { MAX_OPPONENTS, TOURNAMENT_NAMES, loadPrefs, savePrefs } from './prefs';
 
 /** Les 18 joueurs prédéfinis à toucher pour les asseoir ou les retirer, et les inconnus que tu nommes toi-même. */
@@ -135,7 +136,7 @@ export function setupScreen(root: HTMLElement, go: {
   });
 
   root.replaceChildren(h('main', { class: 'lobby' },
-    h('div', { class: 'poster' }, view, h('h1', {}, 'Poker')),
+    h('div', { class: 'poster' }, view, h('h1', {}, 'Poker'), settingsButton()),
     h('div', { class: 'desk' },
       h('div', { class: 'guests' },
         h('h2', {}, 'Entre amis'),

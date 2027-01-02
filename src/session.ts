@@ -9,11 +9,10 @@ import { randomInt, type Card } from './engine/cards';
 import { Hand, type Action, type HandEvent, type Legal } from './engine/hand';
 import type { PublicPlayer } from './net/protocol';
 import type { Guest, Room } from './net/room';
+import { chosenRules, OLD_RULES, pace, type Rules } from './settings';
 import { nextAlive, openTour, settleTour, snapshot, type Seating, type Tour, type TourTable } from './tournament';
 
 export const HUMAN = 'moi';
-export const START_STACK = 1000;
-const LEVEL_EVERY = 8;
 const BLINDS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [200, 400], [400, 800]];
 /** Un tournoi réunit trois fois plus de jetons : les blinds montent plus haut. */
 const TOUR_BLINDS = [...BLINDS, [600, 1200], [1000, 2000], [2000, 4000]];
@@ -36,6 +35,8 @@ export interface SavedGame {
   handNo: number;
   /** Ce que la table a vu de chacun ; absent des parties enregistrées par une ancienne version. */
   habits?: HabitBook;
+  /** Absent des parties enregistrées par une ancienne version. */
+  rules?: Rules;
   /** Code de la table, pour une partie entre amis. */
   room?: string;
   /** Tables et éliminés, pour un tournoi ; `players` réunit alors tous les inscrits. */
@@ -154,13 +155,15 @@ function shuffleSeats(players: PlayerState[]): void {
 }
 
 export function newGame(humanName: string, opponents: string[], demo: boolean, guests: Guest[] = [], room?: string): SavedGame {
+  const rules = chosenRules();
+  const { stack } = rules;
   const players: PlayerState[] = [
-    { id: HUMAN, name: humanName, stack: START_STACK },
-    ...guests.map(({ id, name, token }) => ({ id, name, token, stack: START_STACK })),
-    ...opponents.map((name, i) => ({ id: `ia${i + 1}`, name, stack: START_STACK, spec: specFor(name) })),
+    { id: HUMAN, name: humanName, stack },
+    ...guests.map(({ id, name, token }) => ({ id, name, token, stack })),
+    ...opponents.map((name, i) => ({ id: `ia${i + 1}`, name, stack, spec: specFor(name) })),
   ];
   if (room) shuffleSeats(players);
-  return { version: 1, demo, ...(room && { room }), players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
+  return { version: 1, demo, rules, ...(room && { room }), players, buttonId: players[randomInt(players.length)].id, handNo: 0 };
 }
 
 /** Tournoi en solo : `names` contient tous les adversaires. */
@@ -212,7 +215,7 @@ export class Session implements Table {
       // À tapis égal, même place.
       ranks: order.map(({ id, name, stack }, i) => ({ id, name, stack, place: stack ? 1 + alive.findIndex((p) => p.stack === stack) : i + 1 })),
       left: alive.length,
-      average: Math.round((players.length * START_STACK) / alive.length),
+      average: Math.round((players.length * this.rules.stack) / alive.length),
       table: tour.tables.length === 1 ? 'Table finale' : this.table ? `Table ${this.table.no}` : '',
       stages: tour.stages,
     };
@@ -232,8 +235,13 @@ export class Session implements Table {
       ? 'La table fermera pour tout le monde et la main en cours sera annulée. Tu pourras la rouvrir avec le même code.'
       : 'La main en cours sera annulée. Tu pourras reprendre la partie au début de cette main.';
   }
+  private get rules(): Rules {
+    return this.game.rules ?? OLD_RULES;
+  }
   get blinds(): number[] {
-    const step = Math.floor(Math.max(0, this.game.handNo - 1) / LEVEL_EVERY);
+    // Un tournoi sans hausse n'en finirait pas.
+    const every = this.rules.every || (this.game.tour ? 16 : Infinity);
+    const step = Math.floor(Math.max(0, this.game.handNo - 1) / every);
     const scale = this.game.tour ? TOUR_BLINDS : BLINDS;
     return scale[Math.min(step, scale.length - 1)];
   }
@@ -253,7 +261,7 @@ export class Session implements Table {
   rematch(): void {
     const { game } = this;
     for (const p of game.players) {
-      p.stack = START_STACK;
+      p.stack = this.rules.stack;
       if (p.spec) p.spec = specFor(p.name);
     }
     game.handNo = 0;
@@ -331,8 +339,8 @@ export class Session implements Table {
   private async choose(player: PlayerState, hand: Hand, view: TableView, steps: Step[]): Promise<Choice> {
     const auto = (): Choice => ({ action: autopilot(hand, player.spec!, Math.random, (s) => steps.push(s)) });
     if (this.game.demo || this.quotaSpent) {
-      steps.push({ title: 'Joueur sans IA', lines: [this.game.demo ? 'Partie sans IA : ses règles fixes décident.' : 'Quota du jour épuisé : des règles fixes décident.'] });
-      await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
+      steps.push({ part: 'rules', title: 'Joueur sans IA', lines: [this.game.demo ? 'Partie sans IA : ses règles fixes décident.' : 'Quota du jour épuisé : des règles fixes décident.'] });
+      await new Promise((r) => setTimeout(r, (500 + Math.random() * 500) * pace()));
       return auto();
     }
     for (;;) {
@@ -341,11 +349,11 @@ export class Session implements Table {
         return await decide(hand, player.spec!, this.connection!, this.abort.signal, this.game.habits, watched, (s) => steps.push(s));
       } catch (e) {
         if (this.abort.signal.aborted) return auto();
-        steps.push({ title: 'L’IA n’a pas répondu', lines: [(e as Error).message] });
+        steps.push({ part: 'rules', title: 'L’IA n’a pas répondu', lines: [(e as Error).message] });
         if ((await view.onFailure(player.name, e as Error)) === 'autopilot') {
           // Quota épuisé : inutile de reposer la question à chaque coup.
           if (e instanceof RelayFailure && e.code === 'quota') this.quotaSpent = true;
-          steps.push({ title: 'Joueur sans IA', lines: ['Tu as laissé le pilote automatique jouer : des règles fixes décident.'] });
+          steps.push({ part: 'rules', title: 'Joueur sans IA', lines: ['Tu as laissé le pilote automatique jouer : des règles fixes décident.'] });
           return auto();
         }
       }

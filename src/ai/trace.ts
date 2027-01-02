@@ -1,8 +1,15 @@
+/** Ce que montre une étape ; chaque part s'affiche ou se masque dans les paramètres. */
+export type Part = 'odds' | 'rules' | 'sent' | 'received';
+/** Phrase qui laisse deviner le niveau ou le style. */
+export interface Trait { trait: string }
+export const trait = (text: string): Trait => ({ trait: text });
+
 /** Journal d'une décision : chaque étape est notée là où le calcul se fait, avec les vraies valeurs. */
 export interface Step {
+  part: Part;
   title: string;
   /** Phrases courtes, une par ligne. */
-  lines?: string[];
+  lines?: (string | Trait)[];
   /** Texte brut échangé avec un modèle. */
   raw?: string;
 }

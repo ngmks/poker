@@ -5,6 +5,7 @@ import { CODE_LENGTH, MAX_PLAYERS, normalizeCode, PROTOCOL, randomCode, uniqueNa
 import { Room } from '../net/room';
 import { clearGame, HUMAN, newGame, Session, type SavedGame } from '../session';
 import { setPlaying } from '../update';
+import { stayAwake } from './awake';
 import { dialog, h } from './dom';
 import { FALLBACK_NAMES, loadPrefs, savePrefs } from './prefs';
 import { tableScreen, type TableScreen } from './table';
@@ -19,24 +20,6 @@ function deviceToken(): string {
   let token = localStorage.getItem(TOKEN_KEY);
   if (!token) localStorage.setItem(TOKEN_KEY, token = crypto.randomUUID());
   return token;
-}
-
-/** Empêche l'écran de s'éteindre : un téléphone verrouillé couperait la table. */
-function stayAwake(): () => void {
-  let lock: WakeLockSentinel | null = null;
-  let stopped = false;
-  const ask = async () => {
-    if (document.visibilityState !== 'visible' || stopped) return;
-    lock = await navigator.wakeLock?.request('screen').catch(() => null) ?? null;
-    if (stopped) void lock?.release();
-  };
-  document.addEventListener('visibilitychange', ask);
-  void ask();
-  return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', ask);
-    void lock?.release();
-  };
 }
 
 const dot = (online: boolean) => h('span', { class: online ? 'dot on' : 'dot', role: 'img', 'aria-label': online ? 'connecté' : 'absent' });
