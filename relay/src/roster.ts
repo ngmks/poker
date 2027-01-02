@@ -95,7 +95,7 @@ export interface Dilemma {
   rivals: { seat: number; stack: number; habits: Habits | null }[];
 }
 
-/** Coup décidé. Le raisonnement du modèle ne quitte jamais le relais. */
+/** Coup décidé, lu dans la réponse du modèle. */
 export interface Verdict {
   move: 'fold' | 'passive' | 'raise';
   /** Total visé par la relance, si le modèle l'a donné. */
@@ -103,6 +103,8 @@ export interface Verdict {
 }
 export interface VerdictReply {
   verdict: Verdict;
+  /** Réponse complète du modèle, raisonnement compris ; absente des relais installés avant le 01/01/2027. */
+  text?: string;
   quota: Quota;
 }
 

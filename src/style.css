@@ -408,6 +408,24 @@ dialog.cup { width: min(100vw, 900px); max-width: none; height: var(--screen, 10
   .controls:has(.split) { height: auto; }
 }
 
+/* Ouvre tout ce qui a mené aux coups d'un adversaire. Sous chacun, ou à sa gauche pour la place du haut. */
+.why-btn { position: absolute; z-index: 5; top: 100%; left: 50%; transform: translateX(-50%); display: grid; align-content: start; min-height: 36px; padding: calc(var(--u) * 3) 6px 0; border: 0; background: none; }
+.why-btn span { padding: 1px calc(var(--u) * 8) 2px; border-radius: 99px; background: rgb(28 13 16 / 0.72); color: var(--ivory); font-size: max(12px, var(--u) * 13); line-height: 1.3; box-shadow: inset 0 0 0 1px rgb(220 177 106 / 0.55); }
+.at-top .why-btn { top: auto; bottom: 0; left: auto; right: calc(50% + var(--u) * 42); transform: none; align-content: end; padding: 0 6px calc(var(--u) * 6); }
+.seat.out .why-btn { display: none; }
+.insight { display: grid; gap: 12px; }
+dialog:has(.insight) { padding-bottom: 0; }
+dialog:has(.insight) .dialog-actions { position: sticky; bottom: 0; margin: 0 -22px; padding: 12px 22px 16px; background: #f0e4cd; }
+.insight .self { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.insight .mini { box-shadow: 0 0 0 1px #cbb999; }
+.insight .move { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: rgb(36 19 22 / 0.07); }
+.insight .move > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.insight h3 { font-size: 18px; }
+.insight h4 { font-size: 16px; }
+.insight :is(p, h3, h4) { margin: 0; }
+.insight .step { display: grid; gap: 3px; }
+.insight pre { margin: 2px 0 0; padding: 10px; border-radius: 10px; background: var(--ink); color: var(--ivory); font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
 dialog { width: min(92vw, 440px); max-height: 80dvh; overflow: auto; padding: 22px; border: 0; border-radius: 20px; background: linear-gradient(#fffaf0, #f0e4cd); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / 0.6); }
 dialog[open] { animation: rise 0.25s ease-out; }
 dialog::backdrop { background: rgb(15 5 8 / 0.7); }

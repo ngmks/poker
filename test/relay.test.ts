@@ -96,9 +96,9 @@ describe('relais', () => {
     const { json } = setup(() => { throw new Error('3036: You have used up your daily free allocation of 10,000 neurons.'); });
     expect((await json('/decision', { body: ask })).error.code).toBe('quota');
   });
-  it('fait raisonner Gemma sur un coup important et ne renvoie que sa décision', async () => {
+  it('fait raisonner Gemma sur un coup important et renvoie sa décision avec son raisonnement', async () => {
     const { sent, json } = setup(() => thought('Il bluffe souvent. ACTION: fold? Non.\n\n**ACTION: raise 1,050**'));
-    expect(await json('/reflexion', { body: hard })).toEqual({ verdict: { move: 'raise', to: 1050 }, quota: { used: 4, limit: 9000 } });
+    expect(await json('/reflexion', { body: hard })).toEqual({ verdict: { move: 'raise', to: 1050 }, text: expect.stringContaining('ACTION'), quota: { used: 4, limit: 9000 } });
     expect(sent[0].model).toBe('@cf/google/gemma-4-26b-a4b-it');
     expect(sent[0].input.chat_template_kwargs).toEqual({ enable_thinking: false });
     expect(sent[0].input.messages[1].content).toBe([

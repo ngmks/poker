@@ -1,11 +1,14 @@
 import {
-  HANDS, LEVELS, STYLES, type Dilemma, type Note, type Odds, type PlayerSpec, type Quota, type Spot, type Step, type Verdict,
+  HANDS, LEVELS, STYLES, type Dilemma, type Note as Remark, type Odds, type PlayerSpec, type Quota, type Spot, type Step, type Verdict,
 } from '../../relay/src/roster';
+import { question } from '../../relay/src/index';
+import { prompt } from '../../relay/src/think';
 import { cardCode, rankOf, suitOf, type Card } from '../engine/cards';
 import { categoryOf, equity, evaluate } from '../engine/evaluate';
 import { betTo, type Action, type Hand } from '../engine/hand';
 import { improvesBoard, type HabitBook } from './habits';
 import { requestDecision, requestVerdict, type Connection } from './relay';
+import { mute, num, percent, points, type Note } from './trace';
 
 export interface Choice {
   action: Action;
@@ -17,26 +20,39 @@ const NEGLIGIBLE = 0.1;
 const pct = (x: number) => Math.round(x * 100);
 
 /** Résume la situation du joueur qui doit parler, avec ses seules cartes et ce que la table a vu. */
-export function readSpot(hand: Hand, spec: PlayerSpec, rand: () => number = Math.random): Spot {
+export function readSpot(hand: Hand, spec: PlayerSpec, rand: () => number = Math.random, note: Note = mute): Spot {
   const seat = hand.seats[hand.toAct!];
   const legal = hand.legal();
   const level = LEVELS[spec.level];
   // Avant le flop, la plupart des mains se couchent : compter toute la table rendrait chacun trop timide.
   const rivals = hand.board.length ? hand.live.length - 1 : Math.min(2, hand.live.length - 1);
-  let win = equity(seat.cards, hand.board, rivals, 800);
+  const chance = equity(seat.cards, hand.board, rivals, 800);
   const raises = hand.events.filter((e) => e.type === 'action' && e.action === 'raise' && e.id !== seat.id).length;
-  win *= (1 - level.reads) ** Math.min(3, raises);
-  win = Math.min(1, Math.max(0, win + (rand() * 2 - 1) * level.blur));
+  const wary = chance * (1 - level.reads) ** Math.min(3, raises);
+  const slip = (rand() * 2 - 1) * level.blur;
+  const win = Math.min(1, Math.max(0, wary + slip));
+  const need = legal.canCheck ? null : pct(legal.callAmount / (hand.pot + legal.callAmount));
+  note({
+    title: 'Chances de gagner',
+    lines: [
+      `800 tirages contre ${rivals} ${rivals > 1 ? 'mains' : 'main'} au hasard : ${percent(chance)}.`,
+      raises && level.reads
+        ? `Relances adverses : ${raises}. Son niveau retire ${percent(level.reads)} de ses chances pour chacune, trois au plus : ${percent(wary)}.`
+        : raises ? `Relances adverses : ${raises}. À son niveau, il n'en tient pas compte ici.` : 'Aucune relance adverse à prendre en compte.',
+      `Erreur d'estimation liée à son niveau : ${points(slip)}. Il croit avoir ${percent(win)}.`,
+      need === null ? 'Parler est gratuit.' : `Suivre coûte ${legal.callAmount} pour un pot de ${hand.pot} : rentable à partir de ${need}\u00a0%.`,
+    ],
+  });
   return {
     hand: hand.board.length ? HANDS[categoryOf(evaluate([...seat.cards, ...hand.board]))] : seat.cards.map(cardCode).join(' '),
     win: pct(win),
-    need: legal.canCheck ? null : pct(legal.callAmount / (hand.pot + legal.callAmount)),
+    need,
     raise: legal.raise !== null,
   };
 }
 
 /** Applique le style et le niveau aux probabilités du modèle, puis tire l'action. */
-export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () => number = Math.random): Action {
+export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () => number = Math.random, note: Note = mute): Action {
   const legal = hand.legal();
   const style = STYLES[spec.style];
   const weights = [
@@ -46,14 +62,29 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
   ];
   const total = weights.reduce((a, b) => a + b, 0);
   const sharp = weights.map((w) => (w < total * NEGLIGIBLE ? 0 : (w / total) ** LEVELS[spec.level].focus));
-  let r = rand() * sharp.reduce((a, b) => a + b, 0);
+  const sum = sharp.reduce((a, b) => a + b, 0);
+  const draw = rand();
+  let r = draw * sum;
   const picked = sharp.findIndex((w) => w > 0 && (r -= w) < 0);
+  const names = ['Se coucher', legal.canCheck ? 'Parole' : 'Suivre', hand.currentBet ? 'Relancer' : 'Miser'];
+  const given = [odds.fold, odds.passive, odds.raise];
+  const bent = [style.fold, style.passive, style.raise];
+  note({
+    title: 'Son caractère modifie ces probabilités',
+    lines: [
+      ...names.flatMap((name, i) => (weights[i] ? [`${name} : ${percent(given[i])} × ${num(bent[i])} (style), puis ${percent(sharp[i] / sum)} après son niveau.`] : [])),
+      `Le niveau élève chaque part à la puissance ${num(LEVELS[spec.level].focus)} : plus elle est forte, plus il s'en tient au meilleur coup. Une part sous 10 % est écartée.`,
+      `Tirage au sort : ${num(draw)}, donc « ${names[picked]} ».`,
+    ],
+  });
 
   if (picked === 0) return { type: 'fold' };
   if (picked === 2 && legal.raise) {
     // De 40 % à 110 % du pot, selon l'assurance du modèle.
     const size = 0.4 + 0.5 * odds.raise + 0.2 * rand();
-    return { type: 'raise', to: betTo(hand.currentBet + size * (hand.pot + legal.callAmount), legal.raise) };
+    const to = betTo(hand.currentBet + size * (hand.pot + legal.callAmount), legal.raise);
+    note({ title: 'Montant', lines: [`${percent(size)} du pot, selon l'assurance du modèle et une part de hasard : ${to} au total.`] });
+    return { type: 'raise', to };
   }
   return { type: legal.canCheck ? 'check' : 'call' };
 }
@@ -74,8 +105,8 @@ export function matters(hand: Hand, spot: Spot): boolean {
 }
 
 /** Qualité de la paire et tirages, d'après les seules cartes du joueur et le tableau. */
-export function notesOn(cards: readonly Card[], board: readonly Card[]): Note[] {
-  const notes: Note[] = [];
+export function notesOn(cards: readonly Card[], board: readonly Card[]): Remark[] {
+  const notes: Remark[] = [];
   if (board.length < 3) return notes;
   const all = [...cards, ...board];
   const own = categoryOf(evaluate(all));
@@ -126,28 +157,47 @@ export function readDilemma(hand: Hand, spec: PlayerSpec, spot: Spot, book: Habi
 }
 
 /** Ramène la décision du modèle à un coup permis et sensé. */
-export function settle(hand: Hand, verdict: Verdict): Action {
+export function settle(hand: Hand, verdict: Verdict, note: Note = mute): Action {
   const legal = hand.legal();
   const passive: Action = { type: legal.canCheck ? 'check' : 'call' };
   if (verdict.move === 'fold') {
     const keep = legal.canCheck || (hand.board.length > 0 && equity(hand.seats[hand.toAct!].cards, hand.board, hand.live.length - 1) >= UNFOLDABLE);
+    if (keep) note({ title: 'Coup corrigé', lines: [legal.canCheck ? 'Se coucher est inutile quand parler est gratuit : il dit parole.' : 'Cette main bat au moins 95 % des mains au hasard : il suit au lieu de se coucher.'] });
     return keep ? passive : { type: 'fold' };
   }
-  if (verdict.move === 'passive' || !legal.raise) return passive;
-  return { type: 'raise', to: betTo(verdict.to ?? hand.currentBet + 0.6 * (hand.pot + legal.callAmount), legal.raise) };
+  if (verdict.move === 'passive') return passive;
+  if (!legal.raise) {
+    note({ title: 'Coup corrigé', lines: ['Il n’a pas le droit de relancer ici.'] });
+    return passive;
+  }
+  const to = betTo(verdict.to ?? hand.currentBet + 0.6 * (hand.pot + legal.callAmount), legal.raise);
+  if (verdict.to === null) note({ title: 'Montant', lines: [`Le modèle n'a pas donné de montant : 60 % du pot, soit ${to} au total.`] });
+  else if (to !== verdict.to) note({ title: 'Montant', lines: [`Le modèle voulait ${verdict.to} ; ramené à ${to}, mise permise la plus proche.`] });
+  return { type: 'raise', to };
 }
 
+const seconds = (since: number) => `${((performance.now() - since) / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`;
+
 /** Renvoie null si le modèle qui raisonne n'est pas disponible à temps : le modèle rapide prend le relais. */
-async function reflect(hand: Hand, dilemma: Dilemma, connection: Connection, signal: AbortSignal): Promise<Choice | null> {
+async function reflect(hand: Hand, dilemma: Dilemma, connection: Connection, signal: AbortSignal, note: Note): Promise<Choice | null> {
   const timer = new AbortController();
   const stop = () => timer.abort();
   const alarm = setTimeout(stop, PATIENCE);
   signal.addEventListener('abort', stop);
+  note({ title: 'Envoyé à Gemma 4 26B', raw: prompt(dilemma).map((m) => `[${m.role}]\n${m.content}`).join('\n\n') });
+  const since = performance.now();
   try {
-    const { verdict, quota } = await requestVerdict(connection, dilemma, timer.signal);
-    return { action: settle(hand, verdict), quota };
+    const { verdict, text, quota } = await requestVerdict(connection, dilemma, timer.signal);
+    note({
+      title: `Réponse de Gemma en ${seconds(since)}`, raw: text ?? JSON.stringify(verdict),
+      lines: text === undefined ? ['Ton relais doit être mis à jour pour renvoyer aussi le raisonnement. Voici le coup qu’il en a lu :'] : [],
+    });
+    return { action: settle(hand, verdict, note), quota };
   } catch (e) {
     if (signal.aborted) throw e;
+    note({ title: 'Gemma n’a pas répondu', lines: [
+      timer.signal.aborted ? `Pas de réponse en ${PATIENCE / 1000} secondes.` : (e as Error).message, 'Clef-flash décide à sa place.',
+    ] });
     return null;
   } finally {
     clearTimeout(alarm);
@@ -157,14 +207,26 @@ async function reflect(hand: Hand, dilemma: Dilemma, connection: Connection, sig
 
 /** `watched` : le joueur humain est encore dans la main, donc les coups importants méritent un raisonnement. */
 export async function decide(
-  hand: Hand, spec: PlayerSpec, connection: Connection, signal: AbortSignal, book: HabitBook = {}, watched = true,
+  hand: Hand, spec: PlayerSpec, connection: Connection, signal: AbortSignal, book: HabitBook = {}, watched = true, note: Note = mute,
 ): Promise<Choice> {
-  const spot = readSpot(hand, spec);
-  if (spot.need === null && !spot.raise) return { action: { type: 'check' } };
-  if (watched && matters(hand, spot)) {
-    const choice = await reflect(hand, readDilemma(hand, spec, spot, book), connection, signal);
+  const spot = readSpot(hand, spec, Math.random, note);
+  if (spot.need === null && !spot.raise) {
+    note({ title: 'Aucun choix', lines: ['Parole est le seul coup possible : aucun modèle n’est appelé.'] });
+    return { action: { type: 'check' } };
+  }
+  const weighty = matters(hand, spot);
+  note({
+    title: 'Choix du modèle',
+    lines: [weighty && watched ? 'Coup important (serré, cher ou gros pot) : Gemma raisonne.'
+      : weighty ? 'Coup important, mais plus aucun humain n’est dans la main : Clef-flash suffit.' : 'Coup simple : Clef-flash suffit.'],
+  });
+  if (watched && weighty) {
+    const choice = await reflect(hand, readDilemma(hand, spec, spot, book), connection, signal, note);
     if (choice) return choice;
   }
+  note({ title: 'Envoyé à Clef-flash', raw: JSON.stringify(question(spot), null, 2) });
+  const since = performance.now();
   const { odds, quota } = await requestDecision(connection, spot, signal);
-  return { action: pickAction(hand, spec, odds), quota };
+  note({ title: `Réponse de Clef-flash en ${seconds(since)}`, raw: JSON.stringify(odds, null, 2) });
+  return { action: pickAction(hand, spec, odds, Math.random, note), quota };
 }
