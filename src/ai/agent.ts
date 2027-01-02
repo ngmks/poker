@@ -8,7 +8,7 @@ import { categoryOf, equity, evaluate } from '../engine/evaluate';
 import { betTo, type Action, type Hand } from '../engine/hand';
 import { improvesBoard, type HabitBook } from './habits';
 import { requestDecision, requestVerdict, type Connection } from './relay';
-import { mute, num, percent, points, type Note } from './trace';
+import { mute, num, percent, points, trait, type Note } from './trace';
 
 export interface Choice {
   action: Action;
@@ -33,13 +33,13 @@ export function readSpot(hand: Hand, spec: PlayerSpec, rand: () => number = Math
   const win = Math.min(1, Math.max(0, wary + slip));
   const need = legal.canCheck ? null : pct(legal.callAmount / (hand.pot + legal.callAmount));
   note({
-    title: 'Chances de gagner',
+    part: 'odds', title: 'Chances de gagner',
     lines: [
       `800 tirages contre ${rivals} ${rivals > 1 ? 'mains' : 'main'} au hasard : ${percent(chance)}.`,
-      raises && level.reads
+      trait(raises && level.reads
         ? `Relances adverses : ${raises}. Son niveau retire ${percent(level.reads)} de ses chances pour chacune, trois au plus : ${percent(wary)}.`
-        : raises ? `Relances adverses : ${raises}. À son niveau, il n'en tient pas compte ici.` : 'Aucune relance adverse à prendre en compte.',
-      `Erreur d'estimation liée à son niveau : ${points(slip)}. Il croit avoir ${percent(win)}.`,
+        : raises ? `Relances adverses : ${raises}. À son niveau, il n'en tient pas compte ici.` : 'Aucune relance adverse à prendre en compte.'),
+      trait(`Erreur d'estimation liée à son niveau : ${points(slip)}. Il croit avoir ${percent(win)}.`),
       need === null ? 'Parler est gratuit.' : `Suivre coûte ${legal.callAmount} pour un pot de ${hand.pot} : rentable à partir de ${need}\u00a0%.`,
     ],
   });
@@ -70,12 +70,12 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
   const given = [odds.fold, odds.passive, odds.raise];
   const bent = [style.fold, style.passive, style.raise];
   note({
-    title: 'Son caractère modifie ces probabilités',
+    part: 'rules', title: 'Son caractère modifie ces probabilités',
     lines: [
       ...names.flatMap((name, i) => (weights[i] ? [`${name} : ${percent(given[i])} × ${num(bent[i])} (style), puis ${percent(sharp[i] / sum)} après son niveau.`] : [])),
       `Le niveau élève chaque part à la puissance ${num(LEVELS[spec.level].focus)} : plus elle est forte, plus il s'en tient au meilleur coup. Une part sous 10 % est écartée.`,
       `Tirage au sort : ${num(draw)}, donc « ${names[picked]} ».`,
-    ],
+    ].map(trait),
   });
 
   if (picked === 0) return { type: 'fold' };
@@ -83,7 +83,7 @@ export function pickAction(hand: Hand, spec: PlayerSpec, odds: Odds, rand: () =>
     // De 40 % à 110 % du pot, selon l'assurance du modèle.
     const size = 0.4 + 0.5 * odds.raise + 0.2 * rand();
     const to = betTo(hand.currentBet + size * (hand.pot + legal.callAmount), legal.raise);
-    note({ title: 'Montant', lines: [`${percent(size)} du pot, selon l'assurance du modèle et une part de hasard : ${to} au total.`] });
+    note({ part: 'rules', title: 'Montant', lines: [`${percent(size)} du pot, selon l'assurance du modèle et une part de hasard : ${to} au total.`] });
     return { type: 'raise', to };
   }
   return { type: legal.canCheck ? 'check' : 'call' };
@@ -162,17 +162,17 @@ export function settle(hand: Hand, verdict: Verdict, note: Note = mute): Action 
   const passive: Action = { type: legal.canCheck ? 'check' : 'call' };
   if (verdict.move === 'fold') {
     const keep = legal.canCheck || (hand.board.length > 0 && equity(hand.seats[hand.toAct!].cards, hand.board, hand.live.length - 1) >= UNFOLDABLE);
-    if (keep) note({ title: 'Coup corrigé', lines: [legal.canCheck ? 'Se coucher est inutile quand parler est gratuit : il dit parole.' : 'Cette main bat au moins 95 % des mains au hasard : il suit au lieu de se coucher.'] });
+    if (keep) note({ part: 'rules', title: 'Coup corrigé', lines: [legal.canCheck ? 'Se coucher est inutile quand parler est gratuit : il dit parole.' : 'Cette main bat au moins 95 % des mains au hasard : il suit au lieu de se coucher.'] });
     return keep ? passive : { type: 'fold' };
   }
   if (verdict.move === 'passive') return passive;
   if (!legal.raise) {
-    note({ title: 'Coup corrigé', lines: ['Il n’a pas le droit de relancer ici.'] });
+    note({ part: 'rules', title: 'Coup corrigé', lines: ['Il n’a pas le droit de relancer ici.'] });
     return passive;
   }
   const to = betTo(verdict.to ?? hand.currentBet + 0.6 * (hand.pot + legal.callAmount), legal.raise);
-  if (verdict.to === null) note({ title: 'Montant', lines: [`Le modèle n'a pas donné de montant : 60 % du pot, soit ${to} au total.`] });
-  else if (to !== verdict.to) note({ title: 'Montant', lines: [`Le modèle voulait ${verdict.to} ; ramené à ${to}, mise permise la plus proche.`] });
+  if (verdict.to === null) note({ part: 'rules', title: 'Montant', lines: [`Le modèle n'a pas donné de montant : 60 % du pot, soit ${to} au total.`] });
+  else if (to !== verdict.to) note({ part: 'rules', title: 'Montant', lines: [`Le modèle voulait ${verdict.to} ; ramené à ${to}, mise permise la plus proche.`] });
   return { type: 'raise', to };
 }
 
@@ -184,18 +184,18 @@ async function reflect(hand: Hand, dilemma: Dilemma, connection: Connection, sig
   const stop = () => timer.abort();
   const alarm = setTimeout(stop, PATIENCE);
   signal.addEventListener('abort', stop);
-  note({ title: 'Envoyé à Gemma 4 26B', raw: prompt(dilemma).map((m) => `[${m.role}]\n${m.content}`).join('\n\n') });
+  note({ part: 'sent', title: 'Envoyé à Gemma 4 26B', raw: prompt(dilemma).map((m) => `[${m.role}]\n${m.content}`).join('\n\n') });
   const since = performance.now();
   try {
     const { verdict, text, quota } = await requestVerdict(connection, dilemma, timer.signal);
     note({
-      title: `Réponse de Gemma en ${seconds(since)}`, raw: text ?? JSON.stringify(verdict),
+      part: 'received', title: `Réponse de Gemma en ${seconds(since)}`, raw: text ?? JSON.stringify(verdict),
       lines: text === undefined ? ['Ton relais doit être mis à jour pour renvoyer aussi le raisonnement. Voici le coup qu’il en a lu :'] : [],
     });
     return { action: settle(hand, verdict, note), quota };
   } catch (e) {
     if (signal.aborted) throw e;
-    note({ title: 'Gemma n’a pas répondu', lines: [
+    note({ part: 'rules', title: 'Gemma n’a pas répondu', lines: [
       timer.signal.aborted ? `Pas de réponse en ${PATIENCE / 1000} secondes.` : (e as Error).message, 'Clef-flash décide à sa place.',
     ] });
     return null;
@@ -211,12 +211,12 @@ export async function decide(
 ): Promise<Choice> {
   const spot = readSpot(hand, spec, Math.random, note);
   if (spot.need === null && !spot.raise) {
-    note({ title: 'Aucun choix', lines: ['Parole est le seul coup possible : aucun modèle n’est appelé.'] });
+    note({ part: 'rules', title: 'Aucun choix', lines: ['Parole est le seul coup possible : aucun modèle n’est appelé.'] });
     return { action: { type: 'check' } };
   }
   const weighty = matters(hand, spot);
   note({
-    title: 'Choix du modèle',
+    part: 'rules', title: 'Choix du modèle',
     lines: [weighty && watched ? 'Coup important (serré, cher ou gros pot) : Gemma raisonne.'
       : weighty ? 'Coup important, mais plus aucun humain n’est dans la main : Clef-flash suffit.' : 'Coup simple : Clef-flash suffit.'],
   });
@@ -224,9 +224,9 @@ export async function decide(
     const choice = await reflect(hand, readDilemma(hand, spec, spot, book), connection, signal, note);
     if (choice) return choice;
   }
-  note({ title: 'Envoyé à Clef-flash', raw: JSON.stringify(question(spot), null, 2) });
+  note({ part: 'sent', title: 'Envoyé à Clef-flash', raw: JSON.stringify(question(spot), null, 2) });
   const since = performance.now();
   const { odds, quota } = await requestDecision(connection, spot, signal);
-  note({ title: `Réponse de Clef-flash en ${seconds(since)}`, raw: JSON.stringify(odds, null, 2) });
+  note({ part: 'received', title: `Réponse de Clef-flash en ${seconds(since)}`, raw: JSON.stringify(odds, null, 2) });
   return { action: pickAction(hand, spec, odds, Math.random, note), quota };
 }

@@ -53,6 +53,10 @@ Installation : voir [relay/README.md](relay/README.md), ou l'écran « Connecter
 - Un invité coupé retrouve sa place et la main en cours. S'il ne revient pas en 30 secondes, son tour passe. Si l'organisateur quitte, la partie est enregistrée et la table se rouvre avec le même code.
 - `src/net/room.ts` arbitre, `src/net/guest.ts` suit la partie chez l'invité, `src/net/peer.ts` gère la connexion. Augmenter `PROTOCOL` si les messages changent.
 
+## Paramètres
+
+Le menu Paramètres s'ouvre depuis l'accueil et pendant la partie. Il règle l'apparence, le rythme, les aides à la table, les règles de la prochaine partie et la fenêtre « Décisions », dont le bouton est masqué par défaut. Tout est gardé sur l'appareil (`src/settings.ts`).
+
 ## Mises à jour
 
 Le numéro de version est le nombre de commits : rien à incrémenter à la main. L'app lit `version.json` au démarrage, à chaque retour dans l'app et toutes les 30 minutes. Si une version plus récente est en ligne, un bandeau propose de mettre à jour ; pendant une main, il attend la fin de la main.

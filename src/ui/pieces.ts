@@ -21,14 +21,14 @@ export function reveal(el: HTMLElement, c: Card): void {
   el.dataset.card = String(c);
   el.setAttribute('aria-label', cardName(c));
   const suit = suitOf(c);
-  el.firstElementChild!.append(h('span', { class: suit === 1 || suit === 2 ? 'face red' : 'face' },
+  el.firstElementChild!.append(h('span', { class: `face s${suit}` },
     h('span', { class: 'index' }, h('b', {}, rankLabel(c)), suitEl(suit)), suitEl(suit)));
   void el.offsetWidth; // la face doit exister avant que la carte ne pivote
   el.classList.add('up');
 }
 
 /** Carte miniature, pour montrer une combinaison dans une ligne de texte. */
-export const miniEl = (c: Card) => h('span', { class: suitOf(c) === 1 || suitOf(c) === 2 ? 'mini red' : 'mini', role: 'img', 'aria-label': cardName(c) }, rankLabel(c), suitEl(suitOf(c)));
+export const miniEl = (c: Card) => h('span', { class: `mini s${suitOf(c)}`, role: 'img', 'aria-label': cardName(c) }, rankLabel(c), suitEl(suitOf(c)));
 
 const VALUES = [1000, 500, 100, 25, 5, 1];
 

@@ -3,14 +3,17 @@ import { cardLabel, type Card } from '../engine/cards';
 import { bestFive, describe, evaluate } from '../engine/evaluate';
 import type { Action, HandEvent } from '../engine/hand';
 import type { Standing, Table, TableView } from '../session';
+import { onSettings, pace, settings } from '../settings';
 import { setPlaying } from '../update';
 import { looksFor, portrait } from './avatars';
+import { stayAwake } from './awake';
 import { dialog, formatChips, h } from './dom';
 import { calm, count, flyIn, flyOut, wait } from './motion';
 import { helpDialog } from './help';
 import { marksButton } from './marks';
 import { cardEl, chipsEl, miniEl, reveal } from './pieces';
 import { insightDialog } from './insight';
+import { settingsButton } from './settings';
 import { finalDialog, ordinal, standingsDialog } from './standings';
 import { raiseSizes, wheel } from './wheel';
 
@@ -149,12 +152,23 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   document.documentElement.classList.add('frozen');
   document.addEventListener('touchmove', freeze, { passive: false });
 
+  // Entre amis, l'écran reste toujours allumé (friends.ts).
+  let sleep: (() => void) | null = null;
+  const syncAwake = () => {
+    if (session.solo && settings.awake && !closed) sleep ??= stayAwake();
+    else sleep = (sleep?.(), null);
+  };
+  syncAwake();
+  const unwatch = onSettings(syncAwake);
+
   let skipTimer: ReturnType<typeof setTimeout> | undefined;
   /** `keep` : la partie continue sur un nouvel écran. */
   const close = (keep = false) => {
     if (closed) return;
     closed = true;
     clearTimeout(skipTimer);
+    unwatch();
+    syncAwake();
     document.documentElement.classList.remove('frozen');
     document.removeEventListener('touchmove', freeze);
     setPlaying(false);
@@ -189,6 +203,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       h('button', { class: 'icon', 'aria-label': 'Quitter la table', onclick: askLeave }, '‹'),
       h('span', { class: 'blinds' }, 'Blinds ', blinds), handNo, quota,
       h('button', { class: 'icon help', 'aria-label': 'Ordre des combinaisons', onclick: () => void helpDialog() }, '?'),
+      settingsButton(),
       !!session.standing && standing),
     stage, controls, banner));
 
@@ -239,7 +254,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     el.style.left = `${a.left + a.width / 2 - o.left}px`;
     el.style.top = `${a.top + a.height / 2 - o.top}px`;
     flyOut(el, to, { ms });
-    setTimeout(() => el.remove(), ms);
+    setTimeout(() => el.remove(), ms * pace());
   };
 
   /** Fin du tour d'enchères : les mises rejoignent le pot. */
@@ -285,7 +300,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     const gone = seats[id].cards;
     seats[id].cards = [];
     gone.forEach((el, i) => flyOut(el, deck, { spin: 120, scale: 0.6, fade: true, delay: i * 50 }));
-    setTimeout(() => gone.forEach((el) => el.remove()), calm() ? 0 : 480);
+    setTimeout(() => gone.forEach((el) => el.remove()), calm() ? 0 : 480 * pace());
   };
 
   const highlight = (id: string, hand: string | null) => {
@@ -307,7 +322,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     shown = [];
     log = [];
     pot = 0;
-    stage.classList.remove('showdown');
+    stage.classList.remove('showdown', 'ended');
     slots.replaceChildren(...Array.from({ length: 5 }, () => h('span', { class: 'slot' })));
     for (const p of players) {
       spots[p.id].hole.replaceChildren();
@@ -457,7 +472,10 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     },
     askHuman: (signal) => new Promise<Action | null>((resolve) => {
       if (closed) return;
+      let done = false;
       const end = (a: Action | null) => {
+        if (done) return;
+        done = true;
         signal?.removeEventListener('abort', cancel);
         if (closed) return;
         idle();
@@ -509,11 +527,17 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
     // Un appui parti juste avant l'apparition des boutons ne doit rien décider.
     const since = performance.now();
     const pick = (a: Action) => { if (performance.now() - since > 300) choose(a); };
+    const allIn = async (a: Action) => {
+      if (!settings.confirmAllIn) return pick(a);
+      const answer = await dialog('Jouer tout ton tapis ?', [h('p', {}, `Tu engages tes ${formatChips(stack)} jetons.`)],
+        [{ label: 'Annuler', value: 'no' }, { label: 'Tapis', value: 'yes', primary: true }]);
+      if (answer === 'yes') pick(a);
+    };
 
     const pad = h('div', { class: raise ? 'pad' : 'pad duo' },
       legal.canCheck
         ? h('button', { class: 'btn call whole', onclick: () => pick({ type: 'check' }) }, 'Parole')
-        : h('button', { class: 'btn call', onclick: () => pick({ type: 'call' }) },
+        : h('button', { class: 'btn call', onclick: () => void (legal.callAmount === stack ? allIn : pick)({ type: 'call' }) },
           h('span', {}, legal.callAmount === stack ? 'Tapis' : 'Suivre'), h('strong', {}, formatChips(legal.callAmount))),
       !legal.canCheck && h('button', { class: 'btn fold', onclick: () => pick({ type: 'fold' }) }, 'Se coucher'));
 
@@ -528,7 +552,7 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
         verb.textContent = to === raise.max ? 'Tapis' : hand.currentBet ? 'Relancer à' : 'Miser';
         amount.textContent = formatChips(to);
       });
-      pad.append(drum, h('button', { class: 'btn raise', onclick: () => pick({ type: 'raise', to }) }, verb, amount));
+      pad.append(drum, h('button', { class: 'btn raise', onclick: () => void (to === raise.max ? allIn : pick)({ type: 'raise', to }) }, verb, amount));
     }
     controls.replaceChildren(pad);
   }
@@ -605,9 +629,12 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
   };
 
   const afterHand = () => new Promise<void>((next) => {
+    stage.classList.add('ended');
     if (outcome().won) celebrate();
     renderStanding();
+    let timer: ReturnType<typeof setInterval> | undefined;
     const go = () => {
+      clearInterval(timer);
       idle();
       next();
     };
@@ -617,7 +644,23 @@ export function tableScreen(root: HTMLElement, session: Table, quit: () => void)
       return;
     }
     const label = !session.over ? 'Main suivante' : session.standing ? 'Voir le classement' : session.solo ? 'Nouvelle partie' : 'Revanche';
-    controls.replaceChildren(verdict(), h('div', { class: 'actions' }, h('button', { class: 'btn raise', onclick: go }, label)));
+    const button = h('button', { class: 'btn raise', onclick: go }, label);
+    controls.replaceChildren(verdict(), h('div', { class: 'actions' }, button));
+    if (session.over) return;
+    // Le réglage est relu à chaque seconde ; une fenêtre ouverte ou l'app en arrière-plan suspend le décompte.
+    let waited = 0;
+    const tick = () => {
+      if (closed) return clearInterval(timer);
+      if (document.hidden || document.querySelector('dialog[open]')) return;
+      const left = Number(settings.next) - waited++;
+      if (!Number(settings.next)) {
+        waited = 0;
+        button.textContent = label;
+      } else if (left > 0) button.textContent = `${label} (${left})`;
+      else go();
+    };
+    timer = setInterval(tick, 1000);
+    tick();
   });
 
   if (session.news) {

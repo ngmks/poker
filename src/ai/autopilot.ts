@@ -1,7 +1,7 @@
 import type { LevelId, StyleId } from '../../relay/src/roster';
 import { equity } from '../engine/evaluate';
 import { betTo, type Action, type Hand } from '../engine/hand';
-import { mute, num, percent, points, type Note } from './trace';
+import { mute, num, percent, points, trait, type Note } from './trace';
 
 /** Joueur de remplacement sans IA : mode démo, ou secours quand le modèle ne répond pas. */
 const TEMPER: Record<StyleId, { loose: number; push: number; bluff: number }> = {
@@ -32,18 +32,18 @@ export function autopilot(hand: Hand, spec: { level: LevelId; style: StyleId }, 
   const strong = good && (pushDraw = rand()) < t.push;
   const bluff = legal.canCheck && (bluffDraw = rand()) < t.bluff;
   note({
-    title: 'Chances de gagner',
+    part: 'odds', title: 'Chances de gagner',
     lines: [
       `200 tirages contre ${rivals} ${rivals > 1 ? 'mains' : 'main'} au hasard : ${percent(chance)}.`,
-      `Erreur d'estimation liée à son niveau : ${points(slip)}. Il croit avoir ${percent(eq)}.`,
+      trait(`Erreur d'estimation liée à son niveau : ${points(slip)}. Il croit avoir ${percent(eq)}.`),
     ],
   });
   note({
-    title: 'Envie de miser',
+    part: 'rules', title: 'Envie de miser',
     lines: [
       `Main forte au-dessus de ${percent(fair * 1.35)} (1,35 fois une part égale de ${percent(fair)}) : ${good ? 'oui' : 'non'}.`,
-      ...(pushDraw === null ? [] : [`Son style mise alors ${percent(t.push)} du temps. Tirage ${num(pushDraw)} : ${strong ? 'il veut miser' : 'il joue sans miser'}.`]),
-      ...(bluffDraw === null ? [] : [`Son style bluffe ${percent(t.bluff)} du temps quand parler est gratuit. Tirage ${num(bluffDraw)} : ${bluff ? 'il bluffe' : 'pas de bluff'}.`]),
+      ...(pushDraw === null ? [] : [trait(`Son style mise alors ${percent(t.push)} du temps. Tirage ${num(pushDraw)} : ${strong ? 'il veut miser' : 'il joue sans miser'}.`)]),
+      ...(bluffDraw === null ? [] : [trait(`Son style bluffe ${percent(t.bluff)} du temps quand parler est gratuit. Tirage ${num(bluffDraw)} : ${bluff ? 'il bluffe' : 'pas de bluff'}.`)]),
       ...(legal.raise ? [] : ['Il n’a pas le droit de relancer ici.']),
     ],
   });
@@ -51,7 +51,7 @@ export function autopilot(hand: Hand, spec: { level: LevelId; style: StyleId }, 
     const target = betTo(hand.currentBet + hand.pot * (0.5 + rand() * 0.4), legal.raise);
     const big = target - seat.bet > seat.stack * 0.4;
     note({
-      title: 'Montant',
+      part: 'rules', title: 'Montant',
       lines: [
         `Entre 50 % et 90 % du pot, tiré au sort : ${target}.`,
         ...(big ? [`C'est plus de 40 % de son tapis : il lui faut plus de 68 % de chances, il en voit ${percent(eq)}. ${eq > 0.68 ? 'Il mise.' : 'Il renonce.'}`] : []),
@@ -64,11 +64,11 @@ export function autopilot(hand: Hand, spec: { level: LevelId; style: StyleId }, 
   const bar = price + 0.05 + pressure;
   const calls = eq + t.loose > bar;
   note({
-    title: 'Suivre ou se coucher',
+    part: 'rules', title: 'Suivre ou se coucher',
     lines: [
       `Payer ${legal.callAmount} pour un pot de ${hand.pot} demande ${percent(price)} de chances.`,
       `Avec la marge de 5 points${pressure ? ' et 8 de plus, car cela coûte cher' : ''} : ${percent(bar)}.`,
-      `Il compte ${percent(eq)}, ${points(t.loose)} pour son style, soit ${percent(eq + t.loose)} : ${calls ? 'il suit' : 'il se couche'}.`,
+      trait(`Il compte ${percent(eq)}, ${points(t.loose)} pour son style, soit ${percent(eq + t.loose)} : ${calls ? 'il suit' : 'il se couche'}.`),
     ],
   });
   return calls ? { type: 'call' } : { type: 'fold' };

@@ -4,10 +4,12 @@ import { normalizeCode } from './net/protocol';
 import { Session, type SavedGame } from './session';
 import { connectScreen } from './ui/connect';
 import { guestScreen, hostScreen, joinScreen } from './ui/friends';
+import { startSettings } from './ui/settings';
 import { setupScreen } from './ui/setup';
 import { tableScreen } from './ui/table';
 import { watchUpdates } from './update';
 
+startSettings();
 const root = document.getElementById('app')!;
 const home = () => {
   setupScreen(root, {

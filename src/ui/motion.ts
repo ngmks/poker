@@ -1,11 +1,13 @@
+import { pace, settings } from '../settings';
+
 /** Rattrapage : une main déjà commencée se rejoue d'un trait, sans animation ni pause. */
 let rush = false;
 export const setRush = (on: boolean) => { rush = on; };
 
-export const wait = (ms: number) => (rush ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
+export const wait = (ms: number) => (rush ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms * pace())));
 
 const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-export const calm = () => rush || !!reduced?.matches;
+export const calm = () => rush || !settings.motion || !!reduced?.matches;
 
 const middle = (el: Element) => {
   const r = el.getBoundingClientRect();
@@ -23,7 +25,7 @@ export function flyIn(el: HTMLElement, from: Element, { ms = 380, delay = 0, spi
     { translate: `${fx - x}px ${fy - y}px`, rotate: `${spin}deg`, scale, opacity: 0 },
     { opacity: 1, offset: 0.15 },
     { translate: '0px 0px', rotate: '0deg', scale: 1, opacity: 1 },
-  ], { duration: ms, delay, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'backwards' });
+  ], { duration: ms * pace(), delay: delay * pace(), easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'backwards' });
 }
 
 /** Envoie `el` vers `to` ; l'appelant le retire ensuite. */
@@ -35,7 +37,7 @@ export function flyOut(el: HTMLElement, to: Element, { ms = 420, delay = 0, spin
     { translate: '0px 0px', rotate: '0deg', scale: 1, opacity: 1 },
     { opacity: 1, offset: 0.6 },
     { translate: `${tx - x}px ${ty - y}px`, rotate: `${spin}deg`, scale, opacity: fade ? 0 : 1 },
-  ], { duration: ms, delay, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'forwards' });
+  ], { duration: ms * pace(), delay: delay * pace(), easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'forwards' });
 }
 
 const running = new WeakMap<HTMLElement, number>();
